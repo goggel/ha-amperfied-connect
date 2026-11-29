@@ -199,6 +199,7 @@ Entity names use `translation_key` attribute. Format:
 
 ```python
 from pymodbus.client import ModbusTcpClient
+
 client = ModbusTcpClient(host="192.168.x.x", port=502)
 client.connect()
 result = client.read_input_registers(address=4, count=1)  # Modbus version

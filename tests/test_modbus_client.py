@@ -16,7 +16,7 @@ class Response:
     def __init__(self, registers: list[int]) -> None:
         self.registers = registers
 
-    def isError(self) -> bool:  # noqa: N802 - pymodbus API name
+    def isError(self) -> bool:
         return False
 
 
@@ -26,7 +26,7 @@ class ErrorResponse:
     def __init__(self, exception_code: int) -> None:
         self.exception_code = exception_code
 
-    def isError(self) -> bool:  # noqa: N802 - pymodbus API name
+    def isError(self) -> bool:
         return True
 
     def __str__(self) -> str:
@@ -71,7 +71,7 @@ def make_client(
     monkeypatch.setattr(module, "MODBUS_DELAY", 0)
     client = module.AmperfiedModbusClient("wallbox.local", 502)
     transport = FakePymodbusClient()
-    client._client = transport  # noqa: SLF001 - intentional transport seam
+    client._client = transport
     return client, transport
 
 

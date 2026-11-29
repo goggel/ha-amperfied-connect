@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import logging
 import math
@@ -98,7 +99,7 @@ def normalize_host(host: str) -> str:
                 for label in ascii_host.split(".")
             )
         ):
-            raise ValueError("Invalid hostname")
+            raise ValueError("Invalid hostname") from None
 
     return host
 
@@ -223,10 +224,8 @@ class AmperfiedModbusClient:
         """Cancel and await the heartbeat task."""
         if self._heartbeat_task and not self._heartbeat_task.done():
             self._heartbeat_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._heartbeat_task
-            except asyncio.CancelledError:
-                pass
             _LOGGER.debug("Stopped heartbeat task")
         self._heartbeat_task = None
 
@@ -550,7 +549,9 @@ class AmperfiedModbusClient:
         strategy_name = (
             "manual"
             if strategy == 0
-            else "solar" if strategy == 1 else f"unknown({strategy})"
+            else "solar"
+            if strategy == 1
+            else f"unknown({strategy})"
         )
         _LOGGER.info("Setting charging strategy to %s (%d)", strategy_name, strategy)
         return await self._write_using_register_map("charging_strategy", strategy)

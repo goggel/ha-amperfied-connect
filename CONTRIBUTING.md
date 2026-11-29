@@ -4,59 +4,23 @@ Thank you for your interest in contributing! This guide will help you set up you
 
 ## Quick Start
 
-### Windows
+Requires Python 3.13+.
 
-1. Run the setup script:
-   ```cmd
-   setup_dev.bat
-   ```
+```bash
+scripts/setup
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+scripts/test
+```
 
-2. Open the project in VS Code (it will prompt to install recommended extensions)
-
-3. The virtual environment should be automatically detected
-
-### Linux/macOS
-
-1. Make the script executable and run it:
-   ```bash
-   chmod +x setup_dev.sh
-   ./setup_dev.sh
-   ```
-
-2. Open the project in VS Code
-
-3. The virtual environment should be automatically detected
-
-## Manual Setup
-
-See [setup_dev.md](setup_dev.md) for detailed manual setup instructions.
+Alternatively, open the repo in the dev container (`.devcontainer.json`).
+See [setup_dev.md](setup_dev.md) for details.
 
 ## Development Workflow
 
-### Activating the Environment
+### Formatting and Linting
 
-**Windows:**
-```cmd
-venv\Scripts\activate
-```
-
-**Linux/macOS:**
 ```bash
-source venv/bin/activate
-```
-
-### Code Formatting
-
-Format your code before committing:
-```bash
-black custom_components/amperfied_connect/
-```
-
-### Linting
-
-Check for code issues:
-```bash
-ruff check custom_components/amperfied_connect/
+scripts/lint    # ruff format + ruff check --fix
 ```
 
 ### Type Checking

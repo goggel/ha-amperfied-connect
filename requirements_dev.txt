@@ -1,17 +1,9 @@
-# Development dependencies for Home Assistant custom component development
+# Development dependencies for the Amperfied Connect custom component.
+# Home Assistant itself is pulled in (pinned) by pytest-homeassistant-custom-component,
+# so do not add a separate homeassistant requirement here.
 
-# Home Assistant Core for type hints and code completion
-homeassistant>=2024.1.0
-
-# Required for the integration
+pytest-homeassistant-custom-component
 pymodbus>=3.11.2,<4.0.0
 
-# Development tools
-black>=24.0.0
-ruff>=0.1.0
+ruff>=0.8.0
 mypy>=1.8.0
-pytest>=7.4.0
-pytest-homeassistant-custom-component>=0.13.0
-
-# Type stubs
-types-requests

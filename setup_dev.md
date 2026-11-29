@@ -1,150 +1,51 @@
 # Development Environment Setup
 
-This guide helps you set up a local development environment with Home Assistant dependencies for better IDE support.
+## Quick start
 
-## Option 1: Virtual Environment (Recommended)
-
-### Step 1: Create Virtual Environment
+Requires Python 3.13 or newer (current Home Assistant releases need it).
 
 ```bash
-# Windows
-python -m venv venv
-venv\Scripts\activate
-
-# Linux/macOS
-python3 -m venv venv
-source venv/bin/activate
+scripts/setup            # creates .venv and installs requirements_dev.txt
+source .venv/bin/activate
+scripts/test             # pytest
+scripts/lint             # ruff format + ruff check --fix
 ```
 
-### Step 2: Install Dependencies
+On Windows: `python -m venv .venv`, `.venv\Scripts\activate`, then
+`pip install -r requirements_dev.txt`.
+
+`pytest-homeassistant-custom-component` installs the matching, pinned Home Assistant
+version, so `requirements_dev.txt` has no separate `homeassistant` entry.
+
+## Dev container
+
+`.devcontainer.json` provides a ready-to-use environment (Python 3.13, Ruff, pytest) for
+VS Code "Dev Containers" and GitHub Codespaces. It runs `scripts/setup` on creation.
+
+## Tooling
+
+All tool configuration (Ruff, mypy, pytest) lives in `pyproject.toml`.
 
 ```bash
-pip install -r requirements_dev.txt
-```
-
-### Step 3: Configure VS Code (if using)
-
-Create or update `.vscode/settings.json`:
-
-```json
-{
-  "python.defaultInterpreterPath": "${workspaceFolder}/venv/Scripts/python.exe",
-  "python.analysis.typeCheckingMode": "basic",
-  "python.analysis.autoImportCompletions": true,
-  "python.linting.enabled": true,
-  "python.linting.pylintEnabled": false,
-  "python.linting.flake8Enabled": false,
-  "python.formatting.provider": "black",
-  "editor.formatOnSave": true,
-  "[python]": {
-    "editor.defaultFormatter": "ms-python.black-formatter",
-    "editor.codeActionsOnSave": {
-      "source.organizeImports": "explicit"
-    }
-  }
-}
-```
-
-## Option 2: Use devcontainer (Advanced)
-
-Home Assistant provides an official devcontainer for development. Create `.devcontainer/devcontainer.json`:
-
-```json
-{
-  "name": "Home Assistant Custom Component",
-  "image": "ghcr.io/home-assistant/devcontainer:latest",
-  "features": {
-    "ghcr.io/devcontainers/features/python:1": {}
-  },
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "ms-python.python",
-        "ms-python.vscode-pylance",
-        "ms-python.black-formatter"
-      ],
-      "settings": {
-        "python.pythonPath": "/usr/bin/python3",
-        "python.analysis.typeCheckingMode": "basic"
-      }
-    }
-  },
-  "postCreateCommand": "pip install -r requirements_dev.txt"
-}
-```
-
-## Option 3: Lightweight - Just Type Stubs
-
-If you want minimal installation for just type hints:
-
-```bash
-pip install homeassistant-stubs pymodbus types-requests
-```
-
-## Verifying Setup
-
-Test that imports work correctly:
-
-```python
-from homeassistant.core import HomeAssistant
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.components.sensor import SensorEntity
-from pymodbus.client import ModbusTcpClient
-
-print("All imports successful!")
-```
-
-## Running Tests
-
-Once set up, you can run tests:
-
-```bash
-# Run pytest
-pytest tests/
-
-# Run type checking
+pytest
+ruff check .
+ruff format .
 mypy custom_components/amperfied_connect/
-
-# Format code
-black custom_components/amperfied_connect/
-
-# Lint code
-ruff check custom_components/amperfied_connect/
 ```
 
-## IDE-Specific Configuration
+## CI
 
-### PyCharm
+`.github/workflows/ci.yml` runs Ruff and pytest, plus hassfest and the HACS validation
+action, on every push to `master` and on pull requests.
 
-1. Go to Settings → Project → Python Interpreter
-2. Add new interpreter → Virtual Environment
-3. Select existing environment: `venv`
-4. Mark `custom_components` as Sources Root
+## IDE notes
 
-### VS Code
-
-1. Press `Ctrl+Shift+P`
-2. Type "Python: Select Interpreter"
-3. Choose the venv interpreter
-4. Install recommended extensions:
-   - Python (ms-python.python)
-   - Pylance (ms-python.vscode-pylance)
-   - Black Formatter (ms-python.black-formatter)
+- VS Code: select the `.venv` interpreter; use the Ruff extension for formatting.
+- PyCharm: Settings -> Project -> Python Interpreter -> select the existing `.venv`.
 
 ## Troubleshooting
 
-### Windows: Scripts execution policy error
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-```
-
-### Import errors in IDE but code works
-
-- Reload window (VS Code: `Ctrl+Shift+P` → "Reload Window")
-- Restart IDE
-- Verify correct Python interpreter is selected
-
-### Type checking errors with Home Assistant
-
-Some Home Assistant types may show warnings - this is normal. The integration will still work in Home Assistant.
+- Import errors in the IDE: confirm the `.venv` interpreter is selected and reload the window.
+- `.venv` stops working after moving or renaming the repo: delete it and run `scripts/setup`.
+- Windows PowerShell execution policy error:
+  `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`
