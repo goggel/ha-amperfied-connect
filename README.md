@@ -9,7 +9,6 @@ This is a custom Home Assistant integration for the Amperfied Wallbox Connect Se
 - **Reliable Modbus handling** - The integration shares the wallbox's single Modbus connection safely, keeps the wallbox's watchdog fed, and falls back to your **Failsafe Current** if Home Assistant becomes unreachable. Invalid current values are rejected before they reach the wallbox.
 - **Easy setup** - The wallbox is discovered automatically (zeroconf and DHCP). Model, firmware layout and optional features such as the MID meter are detected for you, and only the entities your wallbox supports are created.
 - **Know what you charged** - Energy per charging session and total energy, plus billing-grade MID meter values if your wallbox has one.
-- **Easy support** - **Download diagnostics** gives a ready-made report for bug reports, with host and serial number redacted.
 
 ## Features
 
