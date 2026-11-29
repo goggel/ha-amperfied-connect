@@ -12,9 +12,9 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
+from . import AmperfiedDataUpdateCoordinator
 from .const import CHARGING_STRATEGIES
-from .modbus_client import AmperfieldModbusClient
+from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,8 +28,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up Amperfied select entities from a config entry."""
     runtime_data = config_entry.runtime_data
-    client: AmperfieldModbusClient = runtime_data.client
-    coordinator: AmperfieldDataUpdateCoordinator = runtime_data.coordinator
+    client: AmperfiedModbusClient = runtime_data.client
+    coordinator: AmperfiedDataUpdateCoordinator = runtime_data.coordinator
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
 
@@ -38,7 +38,7 @@ async def async_setup_entry(
         _LOGGER.debug("Solar/Solar PRO model detected, adding charging strategy select")
         async_add_entities(
             [
-                AmperfieldChargingStrategySelect(
+                AmperfiedChargingStrategySelect(
                     coordinator, client, device_info, serial_number
                 ),
             ]
@@ -47,7 +47,7 @@ async def async_setup_entry(
         _LOGGER.debug("No select entities to set up (non-solar model)")
 
 
-class AmperfieldChargingStrategySelect(CoordinatorEntity, SelectEntity):
+class AmperfiedChargingStrategySelect(CoordinatorEntity, SelectEntity):
     """Select entity for charging strategy."""
 
     _attr_has_entity_name = True
@@ -56,12 +56,12 @@ class AmperfieldChargingStrategySelect(CoordinatorEntity, SelectEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
     _required_data_keys = ["charging_strategy"]
-    coordinator: AmperfieldDataUpdateCoordinator
+    coordinator: AmperfiedDataUpdateCoordinator
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:

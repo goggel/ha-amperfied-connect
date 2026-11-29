@@ -1,13 +1,13 @@
 {
-  "domain": "amperfield_connect",
+  "domain": "amperfied_connect",
   "name": "Heidelberg Amperfied Connect",
   "codeowners": ["@goggel"],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/goggel/ha-amperfield-connect",
+  "documentation": "https://github.com/goggel/ha-amperfied-connect",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/goggel/ha-amperfield-connect/issues",
+  "issue_tracker": "https://github.com/goggel/ha-amperfied-connect/issues",
   "loggers": ["pymodbus"],
   "requirements": ["pymodbus>=3.11.2,<4.0.0"],
   "version": "1.1.0"

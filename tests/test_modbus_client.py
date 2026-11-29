@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.amperfield_connect import modbus_client as module
+from custom_components.amperfied_connect import modbus_client as module
 
 
 class Response:
@@ -66,10 +66,10 @@ class FakePymodbusClient:
 
 def make_client(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[module.AmperfieldModbusClient, FakePymodbusClient]:
+) -> tuple[module.AmperfiedModbusClient, FakePymodbusClient]:
     """Create a client with a fake pymodbus transport."""
     monkeypatch.setattr(module, "MODBUS_DELAY", 0)
-    client = module.AmperfieldModbusClient("wallbox.local", 502)
+    client = module.AmperfiedModbusClient("wallbox.local", 502)
     transport = FakePymodbusClient()
     client._client = transport  # noqa: SLF001 - intentional transport seam
     return client, transport
@@ -107,7 +107,7 @@ async def test_transport_failure_is_not_converted_to_none(
 
     transport.input_handler = fail
 
-    with pytest.raises(module.AmperfieldConnectionError):
+    with pytest.raises(module.AmperfiedConnectionError):
         await client.fetch_selected_data({"charging_state"})
 
 
@@ -144,7 +144,7 @@ async def test_phase_switch_probe_only_accepts_illegal_address(
     assert await client.probe_phase_switching() is False
 
     transport.input_handler = AsyncMock(side_effect=OSError("offline"))
-    with pytest.raises(module.AmperfieldConnectionError):
+    with pytest.raises(module.AmperfiedConnectionError):
         await client.probe_phase_switching()
 
 
@@ -155,14 +155,14 @@ async def test_phase_switch_probe_only_accepts_illegal_address(
 def test_client_rejects_malformed_hosts(host: str) -> None:
     """Connection targets must be hosts, never URLs or log-control payloads."""
     with pytest.raises(ValueError):
-        module.AmperfieldModbusClient(host, 502)
+        module.AmperfiedModbusClient(host, 502)
 
 
 @pytest.mark.parametrize("port", [0, 65536, True])
 def test_client_rejects_invalid_ports(port: int) -> None:
     """Only real TCP ports should reach the transport constructor."""
     with pytest.raises(ValueError):
-        module.AmperfieldModbusClient("wallbox.local", port)
+        module.AmperfiedModbusClient("wallbox.local", port)
 
 
 @pytest.mark.asyncio
@@ -205,7 +205,7 @@ async def test_malformed_register_lengths_raise_protocol_error(
     client, transport = make_client(monkeypatch)
     transport.input_handler = AsyncMock(return_value=Response(registers))
 
-    with pytest.raises(module.AmperfieldProtocolError, match="expected .* registers"):
+    with pytest.raises(module.AmperfiedProtocolError, match="expected .* registers"):
         if selected:
             await client.fetch_selected_data({key})
         else:
@@ -227,7 +227,7 @@ async def test_closed_client_cannot_resume_or_reconnect(
     client._start_heartbeat()
     assert client._heartbeat_task is None
     transport.connect.assert_not_awaited()
-    with pytest.raises(module.AmperfieldConnectionError, match="permanently closed"):
+    with pytest.raises(module.AmperfiedConnectionError, match="permanently closed"):
         await client.get_modbus_version()
 
 

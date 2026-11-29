@@ -13,8 +13,8 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
-from .modbus_client import AmperfieldModbusClient
+from . import AmperfiedDataUpdateCoordinator
+from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,31 +28,31 @@ async def async_setup_entry(
 ) -> None:
     """Set up Amperfied switch entities from a config entry."""
     runtime_data = config_entry.runtime_data
-    client: AmperfieldModbusClient = runtime_data.client
-    coordinator: AmperfieldDataUpdateCoordinator = runtime_data.coordinator
+    client: AmperfiedModbusClient = runtime_data.client
+    coordinator: AmperfiedDataUpdateCoordinator = runtime_data.coordinator
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
 
     entities: list[SwitchEntity] = [
-        AmperfieldRemoteLockSwitch(coordinator, client, device_info, serial_number),
+        AmperfiedRemoteLockSwitch(coordinator, client, device_info, serial_number),
     ]
 
     _LOGGER.debug("Setting up %d switch entities", len(entities))
     async_add_entities(entities)
 
 
-class AmperfieldRemoteLockSwitch(CoordinatorEntity, SwitchEntity):
+class AmperfiedRemoteLockSwitch(CoordinatorEntity, SwitchEntity):
     """Switch entity for charging lock control."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "remote_lock"
     _required_data_keys = ["remote_lock"]
-    coordinator: AmperfieldDataUpdateCoordinator
+    coordinator: AmperfiedDataUpdateCoordinator
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:

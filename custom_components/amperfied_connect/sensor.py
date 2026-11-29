@@ -22,7 +22,7 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
+from . import AmperfiedDataUpdateCoordinator
 from .const import (
     CHARGING_STATES,
     PHASE_SWITCH_STATES,
@@ -40,51 +40,51 @@ async def async_setup_entry(
 ) -> None:
     """Set up Amperfied sensors from a config entry."""
     runtime_data = config_entry.runtime_data
-    coordinator: AmperfieldDataUpdateCoordinator = runtime_data.coordinator
+    coordinator: AmperfiedDataUpdateCoordinator = runtime_data.coordinator
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
 
     entities: list[SensorEntity] = [
-        AmperfieldChargingStateSensor(coordinator, device_info, serial_number),
-        AmperfieldCurrentSensor(coordinator, device_info, serial_number, "l1"),
-        AmperfieldCurrentSensor(coordinator, device_info, serial_number, "l2"),
-        AmperfieldCurrentSensor(coordinator, device_info, serial_number, "l3"),
-        AmperfieldVoltageSensor(coordinator, device_info, serial_number, "l1"),
-        AmperfieldVoltageSensor(coordinator, device_info, serial_number, "l2"),
-        AmperfieldVoltageSensor(coordinator, device_info, serial_number, "l3"),
-        AmperfieldPowerSensor(coordinator, device_info, serial_number, "total"),
-        AmperfieldPowerSensor(coordinator, device_info, serial_number, "l1"),
-        AmperfieldPowerSensor(coordinator, device_info, serial_number, "l2"),
-        AmperfieldPowerSensor(coordinator, device_info, serial_number, "l3"),
-        AmperfieldTemperatureSensor(coordinator, device_info, serial_number),
-        AmperfieldEnergySensor(coordinator, device_info, serial_number, "poweron"),
-        AmperfieldEnergySensor(coordinator, device_info, serial_number, "installation"),
-        AmperfieldEnergySensor(coordinator, device_info, serial_number, "cycle"),
-        AmperfieldHardwareMaxCurrentSensor(coordinator, device_info, serial_number),
+        AmperfiedChargingStateSensor(coordinator, device_info, serial_number),
+        AmperfiedCurrentSensor(coordinator, device_info, serial_number, "l1"),
+        AmperfiedCurrentSensor(coordinator, device_info, serial_number, "l2"),
+        AmperfiedCurrentSensor(coordinator, device_info, serial_number, "l3"),
+        AmperfiedVoltageSensor(coordinator, device_info, serial_number, "l1"),
+        AmperfiedVoltageSensor(coordinator, device_info, serial_number, "l2"),
+        AmperfiedVoltageSensor(coordinator, device_info, serial_number, "l3"),
+        AmperfiedPowerSensor(coordinator, device_info, serial_number, "total"),
+        AmperfiedPowerSensor(coordinator, device_info, serial_number, "l1"),
+        AmperfiedPowerSensor(coordinator, device_info, serial_number, "l2"),
+        AmperfiedPowerSensor(coordinator, device_info, serial_number, "l3"),
+        AmperfiedTemperatureSensor(coordinator, device_info, serial_number),
+        AmperfiedEnergySensor(coordinator, device_info, serial_number, "poweron"),
+        AmperfiedEnergySensor(coordinator, device_info, serial_number, "installation"),
+        AmperfiedEnergySensor(coordinator, device_info, serial_number, "cycle"),
+        AmperfiedHardwareMaxCurrentSensor(coordinator, device_info, serial_number),
     ]
 
     # Add phase switch state sensor if available (solar/solar pro models)
     if runtime_data.supports_phase_switching:
         entities.append(
-            AmperfieldPhaseSwitchStateSensor(coordinator, device_info, serial_number)
+            AmperfiedPhaseSwitchStateSensor(coordinator, device_info, serial_number)
         )
         entities.append(
-            AmperfieldMaxPowerSetSensor(coordinator, device_info, serial_number)
+            AmperfiedMaxPowerSetSensor(coordinator, device_info, serial_number)
         )
 
     async_add_entities(entities)
 
 
-class AmperfieldSensorBase(CoordinatorEntity, SensorEntity):
+class AmperfiedSensorBase(CoordinatorEntity, SensorEntity):
     """Base class for Amperfied sensors."""
 
     _attr_has_entity_name = True
     _required_data_keys: list[str] = []
-    coordinator: AmperfieldDataUpdateCoordinator
+    coordinator: AmperfiedDataUpdateCoordinator
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -109,7 +109,7 @@ class AmperfieldSensorBase(CoordinatorEntity, SensorEntity):
         await super().async_will_remove_from_hass()
 
 
-class AmperfieldChargingStateSensor(AmperfieldSensorBase):
+class AmperfiedChargingStateSensor(AmperfiedSensorBase):
     """Charging state sensor."""
 
     _attr_translation_key = "charging_state"
@@ -119,7 +119,7 @@ class AmperfieldChargingStateSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -136,7 +136,7 @@ class AmperfieldChargingStateSensor(AmperfieldSensorBase):
         return CHARGING_STATES.get(state)
 
 
-class AmperfieldCurrentSensor(AmperfieldSensorBase):
+class AmperfiedCurrentSensor(AmperfiedSensorBase):
     """Current sensor for a specific phase."""
 
     _attr_device_class = SensorDeviceClass.CURRENT
@@ -146,7 +146,7 @@ class AmperfieldCurrentSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
         phase: str,
@@ -164,7 +164,7 @@ class AmperfieldCurrentSensor(AmperfieldSensorBase):
         return self.coordinator.data.get(f"current_{self.phase}")
 
 
-class AmperfieldVoltageSensor(AmperfieldSensorBase):
+class AmperfiedVoltageSensor(AmperfiedSensorBase):
     """Voltage sensor for a specific phase."""
 
     _attr_device_class = SensorDeviceClass.VOLTAGE
@@ -174,7 +174,7 @@ class AmperfieldVoltageSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
         phase: str,
@@ -192,7 +192,7 @@ class AmperfieldVoltageSensor(AmperfieldSensorBase):
         return self.coordinator.data.get(f"voltage_{self.phase}")
 
 
-class AmperfieldPowerSensor(AmperfieldSensorBase):
+class AmperfiedPowerSensor(AmperfiedSensorBase):
     """Power sensor."""
 
     _attr_device_class = SensorDeviceClass.POWER
@@ -201,7 +201,7 @@ class AmperfieldPowerSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
         phase: str,
@@ -227,7 +227,7 @@ class AmperfieldPowerSensor(AmperfieldSensorBase):
         return self.coordinator.data.get(f"power_{self.phase}")
 
 
-class AmperfieldTemperatureSensor(AmperfieldSensorBase):
+class AmperfiedTemperatureSensor(AmperfiedSensorBase):
     """Temperature sensor."""
 
     _attr_translation_key = "temperature"
@@ -239,7 +239,7 @@ class AmperfieldTemperatureSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -253,7 +253,7 @@ class AmperfieldTemperatureSensor(AmperfieldSensorBase):
         return self.coordinator.data.get("temperature")
 
 
-class AmperfieldHardwareMaxCurrentSensor(AmperfieldSensorBase):
+class AmperfiedHardwareMaxCurrentSensor(AmperfiedSensorBase):
     """Hardware maximum current sensor (configured via hardware switch)."""
 
     _attr_translation_key = "hw_max_current"
@@ -266,7 +266,7 @@ class AmperfieldHardwareMaxCurrentSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -280,7 +280,7 @@ class AmperfieldHardwareMaxCurrentSensor(AmperfieldSensorBase):
         return self.coordinator.data.get("hw_max_current")
 
 
-class AmperfieldEnergySensor(AmperfieldSensorBase):
+class AmperfiedEnergySensor(AmperfiedSensorBase):
     """Energy sensor."""
 
     _attr_device_class = SensorDeviceClass.ENERGY
@@ -289,7 +289,7 @@ class AmperfieldEnergySensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
         energy_type: str,
@@ -320,7 +320,7 @@ class AmperfieldEnergySensor(AmperfieldSensorBase):
         return float(value) / 1000
 
 
-class AmperfieldPhaseSwitchStateSensor(AmperfieldSensorBase):
+class AmperfiedPhaseSwitchStateSensor(AmperfiedSensorBase):
     """Phase switch state sensor."""
 
     _attr_translation_key = "phase_switch_state"
@@ -330,7 +330,7 @@ class AmperfieldPhaseSwitchStateSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -347,7 +347,7 @@ class AmperfieldPhaseSwitchStateSensor(AmperfieldSensorBase):
         return PHASE_SWITCH_STATES.get(state)
 
 
-class AmperfieldMaxPowerSetSensor(AmperfieldSensorBase):
+class AmperfiedMaxPowerSetSensor(AmperfiedSensorBase):
     """Maximum power set sensor (read-back of register 500)."""
 
     _attr_translation_key = "max_power_set"
@@ -359,7 +359,7 @@ class AmperfieldMaxPowerSetSensor(AmperfieldSensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:

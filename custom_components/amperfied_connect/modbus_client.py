@@ -129,23 +129,23 @@ def _is_allowed_write_value(data_key: str, value: int | float) -> bool:
     return False
 
 
-class AmperfieldModbusError(Exception):
+class AmperfiedModbusError(Exception):
     """Base exception for wallbox communication errors."""
 
 
-class AmperfieldConnectionError(AmperfieldModbusError):
+class AmperfiedConnectionError(AmperfiedModbusError):
     """Raised when the wallbox cannot be reached."""
 
 
-class AmperfieldProtocolError(AmperfieldModbusError):
+class AmperfiedProtocolError(AmperfiedModbusError):
     """Raised when the wallbox returns an unexpected Modbus error."""
 
 
-class AmperfieldUnsupportedRegisterError(AmperfieldProtocolError):
+class AmperfiedUnsupportedRegisterError(AmperfiedProtocolError):
     """Raised when the wallbox reports an illegal register address."""
 
 
-class AmperfieldModbusClient:
+class AmperfiedModbusClient:
     """Async Modbus client for Amperfied Wallbox.
 
     The wallbox only accepts ONE Modbus TCP connection at a time.
@@ -176,7 +176,7 @@ class AmperfieldModbusClient:
                 self._start_heartbeat()
 
             return self._client.connected
-        except AmperfieldModbusError as err:
+        except AmperfiedModbusError as err:
             _LOGGER.debug("Connection test failed: %s", err)
             return False
 
@@ -215,7 +215,7 @@ class AmperfieldModbusClient:
             return
         if self._heartbeat_task is None or self._heartbeat_task.done():
             self._heartbeat_task = asyncio.create_task(
-                self._heartbeat(), name=f"amperfield-heartbeat-{self.host}"
+                self._heartbeat(), name=f"amperfied-heartbeat-{self.host}"
             )
             _LOGGER.debug("Started heartbeat task")
 
@@ -233,19 +233,19 @@ class AmperfieldModbusClient:
     async def _ensure_connected_locked(self) -> None:
         """Ensure the client is connected while the operation lock is held."""
         if self._shutdown:
-            raise AmperfieldConnectionError("Modbus client is permanently closed")
+            raise AmperfiedConnectionError("Modbus client is permanently closed")
         if self._suspended:
-            raise AmperfieldConnectionError("Modbus client is temporarily suspended")
+            raise AmperfiedConnectionError("Modbus client is temporarily suspended")
         if not self._client.connected:
             _LOGGER.debug("Client not connected, connecting...")
             try:
                 connected = await self._client.connect()
             except Exception as err:
-                raise AmperfieldConnectionError(
+                raise AmperfiedConnectionError(
                     f"Failed to connect to {self.host}:{self.port}: {err}"
                 ) from err
             if not connected:
-                raise AmperfieldConnectionError(
+                raise AmperfiedConnectionError(
                     f"Failed to connect to {self.host}:{self.port}"
                 )
             _LOGGER.debug("Client connected successfully")
@@ -282,10 +282,10 @@ class AmperfieldModbusClient:
             await self._ensure_connected_locked()
             try:
                 result = await operation()
-            except AmperfieldModbusError:
+            except AmperfiedModbusError:
                 raise
             except Exception as err:
-                raise AmperfieldConnectionError(
+                raise AmperfiedConnectionError(
                     f"Modbus request to {self.host}:{self.port} failed: {err}"
                 ) from err
             await asyncio.sleep(MODBUS_DELAY)
@@ -300,8 +300,8 @@ class AmperfieldModbusClient:
             return
         exception_code = getattr(result, "exception_code", None)
         if allow_unsupported and exception_code == MODBUS_ILLEGAL_ADDRESS:
-            raise AmperfieldUnsupportedRegisterError(f"{operation}: {result}")
-        raise AmperfieldProtocolError(f"{operation}: {result}")
+            raise AmperfiedUnsupportedRegisterError(f"{operation}: {result}")
+        raise AmperfiedProtocolError(f"{operation}: {result}")
 
     async def _read_range(
         self,
@@ -329,7 +329,7 @@ class AmperfieldModbusClient:
             )
             registers = result.registers
             if len(registers) != count:
-                raise AmperfieldProtocolError(
+                raise AmperfiedProtocolError(
                     f"Reading {register_type} registers {address}-{address + count - 1}: "
                     f"expected {count} registers, received {len(registers)}"
                 )
@@ -413,7 +413,7 @@ class AmperfieldModbusClient:
 
         try:
             return await self._with_delay(_write)
-        except AmperfieldModbusError as err:
+        except AmperfiedModbusError as err:
             _LOGGER.error("Exception writing %s = %s: %s", data_key, value, err)
             return False
 
@@ -675,7 +675,7 @@ class AmperfieldModbusClient:
                     end - start + 1,
                     allow_unsupported=True,
                 )
-            except AmperfieldUnsupportedRegisterError:
+            except AmperfiedUnsupportedRegisterError:
                 _LOGGER.debug(
                     "Combined range %s %d-%d is not fully supported; retrying per key",
                     register_type,
@@ -691,7 +691,7 @@ class AmperfieldModbusClient:
                             spec.count,
                             allow_unsupported=True,
                         )
-                    except AmperfieldUnsupportedRegisterError:
+                    except AmperfiedUnsupportedRegisterError:
                         data[key] = None
                     else:
                         data[key] = self._decode_value(spec, key_registers)
@@ -722,7 +722,7 @@ class AmperfieldModbusClient:
                 spec.count,
                 allow_unsupported=True,
             )
-        except AmperfieldUnsupportedRegisterError:
+        except AmperfiedUnsupportedRegisterError:
             return False
         return True
 

@@ -103,13 +103,13 @@ Once set up, you can run tests:
 pytest tests/
 
 # Run type checking
-mypy custom_components/amperfield_connect/
+mypy custom_components/amperfied_connect/
 
 # Format code
-black custom_components/amperfield_connect/
+black custom_components/amperfied_connect/
 
 # Lint code
-ruff check custom_components/amperfield_connect/
+ruff check custom_components/amperfied_connect/
 ```
 
 ## IDE-Specific Configuration

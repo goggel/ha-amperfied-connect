@@ -4,7 +4,7 @@
 
 Home Assistant custom integration for **Heidelberg Amperfied Wallbox Connect** EV chargers. Communicates via Modbus TCP protocol.
 
-**Domain:** `amperfield_connect`
+**Domain:** `amperfied_connect`
 **IoT Class:** `local_polling`
 **Requirements:** `pymodbus>=3.11.2,<4.0.0`
 
@@ -23,7 +23,7 @@ Home Assistant custom integration for **Heidelberg Amperfied Wallbox Connect** E
 ## Architecture
 
 ```
-custom_components/amperfield_connect/
+custom_components/amperfied_connect/
 ├── __init__.py          # Integration setup, coordinator, device registration
 ├── config_flow.py       # Config flow + reconfigure flow
 ├── const.py             # Constants, register addresses, mappings
@@ -47,7 +47,7 @@ custom_components/amperfield_connect/
 
 **CRITICAL:** The wallbox only accepts ONE Modbus TCP connection at a time.
 
-The `AmperfieldModbusClient` uses one shared async TCP client per config entry:
+The `AmperfiedModbusClient` uses one shared async TCP client per config entry:
 
 - All operations acquire an async lock before talking to the wallbox
 - Runtime setup calls `connect()` once and starts a 10s heartbeat
@@ -63,8 +63,8 @@ Individual read/write methods still exist for write operations (e.g., setting ma
 
 ### Data Flow
 
-1. `AmperfieldModbusClient` handles low-level Modbus TCP communication
-2. `AmperfieldDataUpdateCoordinator` polls data at configurable intervals (default: 10s)
+1. `AmperfiedModbusClient` handles low-level Modbus TCP communication
+2. `AmperfiedDataUpdateCoordinator` polls data at configurable intervals (default: 10s)
 3. All platforms (`sensor`, `binary_sensor`, `number`, `switch`, `select`, `button`) share:
    - Same `coordinator` instance
    - Same `device_info` (single device per integration entry)
@@ -217,7 +217,7 @@ Add the following to your `configuration.yaml`:
 logger:
   default: info
   logs:
-    custom_components.amperfield_connect: debug
+    custom_components.amperfied_connect: debug
 ```
 
 For even more detailed Modbus-level logging, you can also enable pymodbus debug:
@@ -226,7 +226,7 @@ For even more detailed Modbus-level logging, you can also enable pymodbus debug:
 logger:
   default: info
   logs:
-    custom_components.amperfield_connect: debug
+    custom_components.amperfied_connect: debug
     pymodbus: debug
 ```
 
@@ -248,14 +248,14 @@ The integration uses the following log levels:
 When debug logging is enabled, you'll see output like:
 
 ```
-DEBUG custom_components.amperfield_connect.modbus_client - Testing connection to 192.168.1.100:502
-INFO custom_components.amperfield_connect.modbus_client - Successfully connected to wallbox at 192.168.1.100:502
-DEBUG custom_components.amperfield_connect.modbus_client - Started heartbeat task
-DEBUG custom_components.amperfield_connect.modbus_client - Starting batch fetch of all sensor data
-DEBUG custom_components.amperfield_connect.modbus_client - Batch fetch complete: charging_state=7, power=7400W, current=10.8/10.7/10.8 A
-INFO custom_components.amperfield_connect.modbus_client - Setting max current to 12.0 A
-DEBUG custom_components.amperfield_connect.modbus_client - Writing holding register 261 = 120
-DEBUG custom_components.amperfield_connect.modbus_client - Successfully wrote holding register 261 = 120
+DEBUG custom_components.amperfied_connect.modbus_client - Testing connection to 192.168.1.100:502
+INFO custom_components.amperfied_connect.modbus_client - Successfully connected to wallbox at 192.168.1.100:502
+DEBUG custom_components.amperfied_connect.modbus_client - Started heartbeat task
+DEBUG custom_components.amperfied_connect.modbus_client - Starting batch fetch of all sensor data
+DEBUG custom_components.amperfied_connect.modbus_client - Batch fetch complete: charging_state=7, power=7400W, current=10.8/10.7/10.8 A
+INFO custom_components.amperfied_connect.modbus_client - Setting max current to 12.0 A
+DEBUG custom_components.amperfied_connect.modbus_client - Writing holding register 261 = 120
+DEBUG custom_components.amperfied_connect.modbus_client - Successfully wrote holding register 261 = 120
 ```
 
 ### Diagnosing Connection Issues
@@ -276,7 +276,7 @@ Common patterns in logs:
 In Home Assistant, you can view logs in real-time:
 
 1. Go to **Settings → System → Logs**
-2. Filter by `amperfield_connect` to see only this integration's logs
+2. Filter by `amperfied_connect` to see only this integration's logs
 3. Use the **Download full log** button for detailed analysis
 
 ## Common Issues

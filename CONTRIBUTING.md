@@ -49,28 +49,28 @@ source venv/bin/activate
 
 Format your code before committing:
 ```bash
-black custom_components/amperfield_connect/
+black custom_components/amperfied_connect/
 ```
 
 ### Linting
 
 Check for code issues:
 ```bash
-ruff check custom_components/amperfield_connect/
+ruff check custom_components/amperfied_connect/
 ```
 
 ### Type Checking
 
 Run type checking:
 ```bash
-mypy custom_components/amperfield_connect/
+mypy custom_components/amperfied_connect/
 ```
 
 ### Testing Changes
 
 To test your changes in a real Home Assistant instance:
 
-1. Copy the `custom_components/amperfield_connect` folder to your Home Assistant `config/custom_components/` directory
+1. Copy the `custom_components/amperfied_connect` folder to your Home Assistant `config/custom_components/` directory
 
 2. Restart Home Assistant
 
@@ -79,7 +79,7 @@ To test your changes in a real Home Assistant instance:
 ## Project Structure
 
 ```
-custom_components/amperfield_connect/
+custom_components/amperfied_connect/
 ├── __init__.py          # Integration setup and coordinator
 ├── config_flow.py       # UI configuration
 ├── const.py             # Constants and register definitions
@@ -97,17 +97,17 @@ custom_components/amperfield_connect/
 
 ### Adding a New Sensor
 
-1. Add the register address to [const.py](custom_components/amperfield_connect/const.py)
-2. Add a getter method to [modbus_client.py](custom_components/amperfield_connect/modbus_client.py)
-3. Add the sensor to the data fetch in [sensor.py](custom_components/amperfield_connect/sensor.py)
-4. Create a new sensor class in [sensor.py](custom_components/amperfield_connect/sensor.py)
+1. Add the register address to [const.py](custom_components/amperfied_connect/const.py)
+2. Add a getter method to [modbus_client.py](custom_components/amperfied_connect/modbus_client.py)
+3. Add the sensor to the data fetch in [sensor.py](custom_components/amperfied_connect/sensor.py)
+4. Create a new sensor class in [sensor.py](custom_components/amperfied_connect/sensor.py)
 5. Add the sensor to the entities list in `async_setup_entry`
 
 ### Adding a New Control
 
 1. Choose the appropriate platform (number, switch, select, button)
-2. Add register addresses to [const.py](custom_components/amperfield_connect/const.py)
-3. Add getter/setter methods to [modbus_client.py](custom_components/amperfield_connect/modbus_client.py)
+2. Add register addresses to [const.py](custom_components/amperfied_connect/const.py)
+3. Add getter/setter methods to [modbus_client.py](custom_components/amperfied_connect/modbus_client.py)
 4. Create entity class in the appropriate platform file
 5. Add to the entities list in `async_setup_entry`
 
@@ -137,7 +137,7 @@ custom_components/amperfield_connect/
 
 ## Getting Help
 
-- Check existing [GitHub Issues](https://github.com/goggel/ha-amperfield-connect/issues)
+- Check existing [GitHub Issues](https://github.com/goggel/ha-amperfied-connect/issues)
 - Review the [official Amperfied Modbus documentation](https://wallbox.amperfied.com/support/wissensdatenbank/connect-series/)
 - Open a new issue for bugs or feature requests
 

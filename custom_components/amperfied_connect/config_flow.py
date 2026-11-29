@@ -25,8 +25,8 @@ from .const import (
     DOMAIN,
 )
 from .modbus_client import (
-    AmperfieldModbusClient,
-    AmperfieldModbusError,
+    AmperfiedModbusClient,
+    AmperfiedModbusError,
     normalize_host,
 )
 
@@ -61,7 +61,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     Any other exception propagates as-is to be caught as 'unknown' by the flow.
     """
     _LOGGER.debug("Validating connection to %s:%s", data[CONF_HOST], data[CONF_PORT])
-    client = AmperfieldModbusClient(data[CONF_HOST], data[CONF_PORT])
+    client = AmperfiedModbusClient(data[CONF_HOST], data[CONF_PORT])
 
     try:
         if not await client.connect(start_heartbeat=False):
@@ -83,7 +83,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             _LOGGER.debug("Wallbox did not return a serial number")
             raise CannotConnect
         _LOGGER.debug("Serial number: %s", serial_number)
-    except AmperfieldModbusError as err:
+    except AmperfiedModbusError as err:
         raise CannotConnect from err
     finally:
         await client.close()
@@ -104,9 +104,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
-    ) -> AmperfieldOptionsFlow:
+    ) -> AmperfiedOptionsFlow:
         """Return the options flow handler."""
-        return AmperfieldOptionsFlow()
+        return AmperfiedOptionsFlow()
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -227,7 +227,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class AmperfieldOptionsFlow(config_entries.OptionsFlow):
+class AmperfiedOptionsFlow(config_entries.OptionsFlow):
     """Handle options for Amperfied Wallbox Connect."""
 
     async def async_step_init(

@@ -9,16 +9,16 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 
-from custom_components.amperfield_connect.button import (
-    AmperfieldDisconnectSimulationButton,
+from custom_components.amperfied_connect.button import (
+    AmperfiedDisconnectSimulationButton,
 )
-from custom_components.amperfield_connect.number import (
-    AmperfieldMaxCurrentNumber,
-    AmperfieldMaxPowerNumber,
+from custom_components.amperfied_connect.number import (
+    AmperfiedMaxCurrentNumber,
+    AmperfiedMaxPowerNumber,
 )
-from custom_components.amperfield_connect.sensor import (
-    AmperfieldChargingStateSensor,
-    AmperfieldPhaseSwitchStateSensor,
+from custom_components.amperfied_connect.sensor import (
+    AmperfiedChargingStateSensor,
+    AmperfiedPhaseSwitchStateSensor,
 )
 
 
@@ -29,7 +29,7 @@ async def test_disconnect_simulation_button_writes_documented_value() -> None:
     coordinator.async_request_refresh = AsyncMock()
     client = MagicMock()
     client.set_disconnect_simulation = AsyncMock(return_value=True)
-    entity = AmperfieldDisconnectSimulationButton(
+    entity = AmperfiedDisconnectSimulationButton(
         coordinator, client, DeviceInfo(), "SERIAL-1"
     )
 
@@ -45,7 +45,7 @@ async def test_disconnect_simulation_button_reports_write_failure() -> None:
     coordinator = MagicMock()
     client = MagicMock()
     client.set_disconnect_simulation = AsyncMock(return_value=False)
-    entity = AmperfieldDisconnectSimulationButton(
+    entity = AmperfiedDisconnectSimulationButton(
         coordinator, client, DeviceInfo(), "SERIAL-1"
     )
 
@@ -58,11 +58,11 @@ async def test_disconnect_simulation_button_reports_write_failure() -> None:
 @pytest.mark.parametrize(
     ("sensor_type", "key", "value", "expected"),
     [
-        (AmperfieldChargingStateSensor, "charging_state", 1, None),
-        (AmperfieldChargingStateSensor, "charging_state", None, None),
-        (AmperfieldChargingStateSensor, "charging_state", 7, "charging"),
-        (AmperfieldPhaseSwitchStateSensor, "phase_switch_state", 2, None),
-        (AmperfieldPhaseSwitchStateSensor, "phase_switch_state", 3, "3_phases"),
+        (AmperfiedChargingStateSensor, "charging_state", 1, None),
+        (AmperfiedChargingStateSensor, "charging_state", None, None),
+        (AmperfiedChargingStateSensor, "charging_state", 7, "charging"),
+        (AmperfiedPhaseSwitchStateSensor, "phase_switch_state", 2, None),
+        (AmperfiedPhaseSwitchStateSensor, "phase_switch_state", 3, "3_phases"),
     ],
 )
 def test_enum_states_are_valid_home_assistant_values(
@@ -85,10 +85,10 @@ def test_number_availability_follows_control_mode(mode: str) -> None:
     coordinator.last_update_success = True
     client = MagicMock()
     client.control_mode = mode
-    current = AmperfieldMaxCurrentNumber(
+    current = AmperfiedMaxCurrentNumber(
         coordinator, client, DeviceInfo(), "SERIAL-1", 16
     )
-    power = AmperfieldMaxPowerNumber(coordinator, client, DeviceInfo(), "SERIAL-1", 16)
+    power = AmperfiedMaxPowerNumber(coordinator, client, DeviceInfo(), "SERIAL-1", 16)
     assert current.available is (mode == "current")
     assert power.available is (mode == "power")
     coordinator.last_update_success = False

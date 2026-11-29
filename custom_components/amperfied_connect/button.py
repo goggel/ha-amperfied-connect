@@ -13,9 +13,9 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
+from . import AmperfiedDataUpdateCoordinator
 from .const import DOMAIN
-from .modbus_client import AmperfieldModbusClient
+from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ async def async_setup_entry(
 
     async_add_entities(
         [
-            AmperfieldDisconnectSimulationButton(
+            AmperfiedDisconnectSimulationButton(
                 runtime_data.coordinator,
                 runtime_data.client,
                 runtime_data.device_info,
@@ -54,7 +54,7 @@ async def async_setup_entry(
     )
 
 
-class AmperfieldDisconnectSimulationButton(CoordinatorEntity, ButtonEntity):
+class AmperfiedDisconnectSimulationButton(CoordinatorEntity, ButtonEntity):
     """Trigger a momentary disconnect simulation; it is not a persistent setting."""
 
     _attr_has_entity_name = True
@@ -63,8 +63,8 @@ class AmperfieldDisconnectSimulationButton(CoordinatorEntity, ButtonEntity):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str,
     ) -> None:

@@ -10,7 +10,7 @@ import pytest
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.exceptions import ConfigEntryError
 
-from custom_components import amperfield_connect as integration
+from custom_components import amperfied_connect as integration
 
 
 @pytest.mark.parametrize(
@@ -48,9 +48,9 @@ async def test_aborted_setup_always_closes_client(
     }
     error = asyncio.CancelledError() if cancelled else RuntimeError("failed setup")
     stages[stage].side_effect = error
-    monkeypatch.setattr(integration, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(integration, "AmperfiedModbusClient", lambda *_: client)
     monkeypatch.setattr(
-        integration, "AmperfieldDataUpdateCoordinator", lambda *_: coordinator
+        integration, "AmperfiedDataUpdateCoordinator", lambda *_: coordinator
     )
 
     expected = asyncio.CancelledError if cancelled else Exception
@@ -93,9 +93,9 @@ async def test_successful_setup_applies_control_mode_without_writes(
     client.close = AsyncMock()
     coordinator = MagicMock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
-    monkeypatch.setattr(integration, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(integration, "AmperfiedModbusClient", lambda *_: client)
     monkeypatch.setattr(
-        integration, "AmperfieldDataUpdateCoordinator", lambda *_: coordinator
+        integration, "AmperfiedDataUpdateCoordinator", lambda *_: coordinator
     )
     assert await integration.async_setup_entry(hass, entry)
     assert client.control_mode == expected_mode
@@ -114,7 +114,7 @@ async def test_malformed_identity_keeps_permanent_setup_error(
     client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(return_value={"serial_number": None})
     client.close = AsyncMock()
-    monkeypatch.setattr(integration, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(integration, "AmperfiedModbusClient", lambda *_: client)
     entry = MagicMock()
     entry.data = {CONF_HOST: "wallbox.local", CONF_PORT: 502}
     with pytest.raises(ConfigEntryError, match="hardware serial"):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
-DOMAIN = "amperfield_connect"
+DOMAIN = "amperfied_connect"
 DEFAULT_PORT = 502
 DEFAULT_SCAN_INTERVAL = 10
 CONF_CONTROL_MODE = "control_mode"

@@ -38,7 +38,7 @@ This integration provides comprehensive monitoring and control of your Amperfied
 2. Go to "Integrations"
 3. Click the three dots in the top right corner
 4. Select "Custom repositories"
-5. Add this repository URL: `https://github.com/goggel/ha-amperfield-connect`
+5. Add this repository URL: `https://github.com/goggel/ha-amperfied-connect`
 6. Select "Integration" as the category
 7. Click "Add"
 8. Click "Install" on the Amperfied Wallbox Connect integration
@@ -46,7 +46,7 @@ This integration provides comprehensive monitoring and control of your Amperfied
 
 ### Manual Installation
 
-1. Copy the `custom_components/amperfield_connect` directory to your Home Assistant `custom_components` directory
+1. Copy the `custom_components/amperfied_connect` directory to your Home Assistant `custom_components` directory
 2. Restart Home Assistant
 
 ## Configuration
@@ -142,7 +142,7 @@ If your wallbox has an internal MID power meter, the energy and power values are
 
 For issues and feature requests, please visit:
 
-- GitHub Issues: https://github.com/goggel/ha-amperfield-connect/issues
+- GitHub Issues: https://github.com/goggel/ha-amperfied-connect/issues
 - Official Amperfied Documentation: https://wallbox.amperfied.com/support/wissensdatenbank/connect-series/
 
 ## License

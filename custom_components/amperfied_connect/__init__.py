@@ -25,9 +25,9 @@ from .const import (
     MODEL_MAPPING,
     PHASE_SWITCHING_ITEM_NUMBERS,
 )
-from .modbus_client import AmperfieldModbusClient
+from .modbus_client import AmperfiedModbusClient
 
-type AmperfieldConfigEntry = ConfigEntry[AmperfieldRuntimeData]
+type AmperfiedConfigEntry = ConfigEntry[AmperfiedRuntimeData]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,25 +44,25 @@ PARALLEL_UPDATES = 1
 
 
 @dataclass
-class AmperfieldRuntimeData:
+class AmperfiedRuntimeData:
     """Runtime data stored on the config entry."""
 
-    client: AmperfieldModbusClient
-    coordinator: AmperfieldDataUpdateCoordinator
+    client: AmperfiedModbusClient
+    coordinator: AmperfiedDataUpdateCoordinator
     device_info: DeviceInfo
     serial_number: str
     hw_max_current: int
     supports_phase_switching: bool
 
 
-class AmperfieldDataUpdateCoordinator(DataUpdateCoordinator):
+class AmperfiedDataUpdateCoordinator(DataUpdateCoordinator):
     """Class to manage fetching Amperfied data with smart entity subscription tracking."""
 
     def __init__(
         self,
         hass: HomeAssistant,
-        config_entry: AmperfieldConfigEntry,
-        client: AmperfieldModbusClient,
+        config_entry: AmperfiedConfigEntry,
+        client: AmperfiedModbusClient,
         scan_interval: int,
         supports_phase_switching: bool,
     ) -> None:
@@ -134,18 +134,18 @@ class AmperfieldDataUpdateCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Error communicating with device: {err}") from err
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: AmperfieldConfigEntry) -> None:
+async def async_reload_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> None:
     """Reload the config entry when options change."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: AmperfieldConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> bool:
     """Set up Amperfied Wallbox Connect from a config entry."""
     host = entry.data[CONF_HOST]
     port = entry.data[CONF_PORT]
 
     _LOGGER.debug("Setting up Amperfied Wallbox at %s:%s", host, port)
-    client = AmperfieldModbusClient(host, port)
+    client = AmperfiedModbusClient(host, port)
 
     try:
         return await _async_setup_entry(hass, entry, client)
@@ -158,8 +158,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmperfieldConfigEntry) -
 
 async def _async_setup_entry(
     hass: HomeAssistant,
-    entry: AmperfieldConfigEntry,
-    client: AmperfieldModbusClient,
+    entry: AmperfiedConfigEntry,
+    client: AmperfiedModbusClient,
 ) -> bool:
     """Set up the entry while the caller owns failure cleanup."""
     host = entry.data[CONF_HOST]
@@ -248,7 +248,7 @@ async def _async_setup_entry(
             entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
         )
         _LOGGER.debug("Creating data coordinator with %ds scan interval", scan_interval)
-        coordinator = AmperfieldDataUpdateCoordinator(
+        coordinator = AmperfiedDataUpdateCoordinator(
             hass,
             entry,
             client,
@@ -262,7 +262,7 @@ async def _async_setup_entry(
     except Exception as err:
         raise ConfigEntryNotReady(f"Failed to set up device: {err}") from err
 
-    entry.runtime_data = AmperfieldRuntimeData(
+    entry.runtime_data = AmperfiedRuntimeData(
         client=client,
         coordinator=coordinator,
         device_info=device_info,
@@ -279,7 +279,7 @@ async def _async_setup_entry(
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: AmperfieldConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> bool:
     """Unload a config entry."""
     _LOGGER.debug("Unloading Amperfied Wallbox integration")
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):

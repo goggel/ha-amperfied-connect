@@ -13,9 +13,9 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
+from . import AmperfiedDataUpdateCoordinator
 from .const import CONTROL_MODE_CURRENT, CONTROL_MODE_POWER
-from .modbus_client import AmperfieldModbusClient
+from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,17 +39,17 @@ async def async_setup_entry(
 ) -> None:
     """Set up Amperfied number entities from a config entry."""
     runtime_data = config_entry.runtime_data
-    client: AmperfieldModbusClient = runtime_data.client
-    coordinator: AmperfieldDataUpdateCoordinator = runtime_data.coordinator
+    client: AmperfiedModbusClient = runtime_data.client
+    coordinator: AmperfiedDataUpdateCoordinator = runtime_data.coordinator
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
     hw_max_current: int = runtime_data.hw_max_current
 
     entities: list[NumberEntity] = [
-        AmperfieldMaxCurrentNumber(
+        AmperfiedMaxCurrentNumber(
             coordinator, client, device_info, serial_number, hw_max_current
         ),
-        AmperfieldFailsafeCurrentNumber(
+        AmperfiedFailsafeCurrentNumber(
             coordinator, client, device_info, serial_number, hw_max_current
         ),
     ]
@@ -57,17 +57,17 @@ async def async_setup_entry(
     if runtime_data.supports_phase_switching:
         _LOGGER.debug("Solar/Solar PRO model detected, adding solar number controls")
         entities.append(
-            AmperfieldMaxPowerNumber(
+            AmperfiedMaxPowerNumber(
                 coordinator, client, device_info, serial_number, hw_max_current
             )
         )
         entities.append(
-            AmperfieldPhaseSwitchDurationNumber(
+            AmperfiedPhaseSwitchDurationNumber(
                 coordinator, client, device_info, serial_number
             )
         )
         entities.append(
-            AmperfieldPhaseSwitchWaitingNumber(
+            AmperfiedPhaseSwitchWaitingNumber(
                 coordinator, client, device_info, serial_number
             )
         )
@@ -76,17 +76,17 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class AmperfieldNumberBase(CoordinatorEntity, NumberEntity):
+class AmperfiedNumberBase(CoordinatorEntity, NumberEntity):
     """Base class for Amperfied number entities."""
 
     _attr_has_entity_name = True
     _required_data_keys: list[str] = []
-    coordinator: AmperfieldDataUpdateCoordinator
+    coordinator: AmperfiedDataUpdateCoordinator
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -113,7 +113,7 @@ class AmperfieldNumberBase(CoordinatorEntity, NumberEntity):
         await super().async_will_remove_from_hass()
 
 
-class AmperfieldMaxCurrentNumber(AmperfieldNumberBase):
+class AmperfiedMaxCurrentNumber(AmperfiedNumberBase):
     """Number entity for maximum current control."""
 
     _attr_translation_key = "max_current"
@@ -130,8 +130,8 @@ class AmperfieldMaxCurrentNumber(AmperfieldNumberBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
         hw_max_current: int,
@@ -169,7 +169,7 @@ class AmperfieldMaxCurrentNumber(AmperfieldNumberBase):
         await self.coordinator.async_request_refresh()
 
 
-class AmperfieldFailsafeCurrentNumber(AmperfieldNumberBase):
+class AmperfiedFailsafeCurrentNumber(AmperfiedNumberBase):
     """Number entity for failsafe current setting."""
 
     _attr_translation_key = "failsafe_current"
@@ -182,8 +182,8 @@ class AmperfieldFailsafeCurrentNumber(AmperfieldNumberBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
         hw_max_current: int,
@@ -221,7 +221,7 @@ class AmperfieldFailsafeCurrentNumber(AmperfieldNumberBase):
         await self.coordinator.async_request_refresh()
 
 
-class AmperfieldMaxPowerNumber(AmperfieldNumberBase):
+class AmperfiedMaxPowerNumber(AmperfiedNumberBase):
     """Number entity for maximum power target control (solar/solar pro only)."""
 
     _attr_translation_key = "max_power_target"
@@ -238,8 +238,8 @@ class AmperfieldMaxPowerNumber(AmperfieldNumberBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
         hw_max_current: int,
@@ -280,7 +280,7 @@ class AmperfieldMaxPowerNumber(AmperfieldNumberBase):
         await self.coordinator.async_request_refresh()
 
 
-class AmperfieldPhaseSwitchDurationNumber(AmperfieldNumberBase):
+class AmperfiedPhaseSwitchDurationNumber(AmperfiedNumberBase):
     """Number entity for phase switch duration time (solar/solar pro only)."""
 
     _attr_translation_key = "phase_switch_duration"
@@ -294,8 +294,8 @@ class AmperfieldPhaseSwitchDurationNumber(AmperfieldNumberBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -333,7 +333,7 @@ class AmperfieldPhaseSwitchDurationNumber(AmperfieldNumberBase):
         await self.coordinator.async_request_refresh()
 
 
-class AmperfieldPhaseSwitchWaitingNumber(AmperfieldNumberBase):
+class AmperfiedPhaseSwitchWaitingNumber(AmperfiedNumberBase):
     """Number entity for phase switch waiting time (solar/solar pro only)."""
 
     _attr_translation_key = "phase_switch_waiting"
@@ -347,8 +347,8 @@ class AmperfieldPhaseSwitchWaitingNumber(AmperfieldNumberBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
-        client: AmperfieldModbusClient,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:

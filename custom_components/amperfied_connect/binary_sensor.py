@@ -14,7 +14,7 @@ from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import AmperfieldDataUpdateCoordinator
+from . import AmperfiedDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,36 +28,36 @@ async def async_setup_entry(
 ) -> None:
     """Set up Amperfied binary sensor entities from a config entry."""
     runtime_data = config_entry.runtime_data
-    coordinator: AmperfieldDataUpdateCoordinator = runtime_data.coordinator
+    coordinator: AmperfiedDataUpdateCoordinator = runtime_data.coordinator
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
 
     entities: list[BinarySensorEntity] = [
-        AmperfieldVehicleConnectedBinarySensor(coordinator, device_info, serial_number),
-        AmperfieldChargingAllowedBinarySensor(coordinator, device_info, serial_number),
-        AmperfieldVehicleRequestsChargingBinarySensor(
+        AmperfiedVehicleConnectedBinarySensor(coordinator, device_info, serial_number),
+        AmperfiedChargingAllowedBinarySensor(coordinator, device_info, serial_number),
+        AmperfiedVehicleRequestsChargingBinarySensor(
             coordinator, device_info, serial_number
         ),
     ]
     if runtime_data.supports_phase_switching:
         entities.append(
-            AmperfieldDisconnectSimulationStatusBinarySensor(
+            AmperfiedDisconnectSimulationStatusBinarySensor(
                 coordinator, device_info, serial_number
             )
         )
     async_add_entities(entities)
 
 
-class AmperfieldBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
+class AmperfiedBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
     """Base class for Amperfied binary sensor entities."""
 
     _attr_has_entity_name = True
     _required_data_keys: list[str] = []
-    coordinator: AmperfieldDataUpdateCoordinator
+    coordinator: AmperfiedDataUpdateCoordinator
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -82,7 +82,7 @@ class AmperfieldBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
         await super().async_will_remove_from_hass()
 
 
-class AmperfieldVehicleConnectedBinarySensor(AmperfieldBinarySensorBase):
+class AmperfiedVehicleConnectedBinarySensor(AmperfiedBinarySensorBase):
     """Binary sensor showing if a vehicle is connected."""
 
     _attr_translation_key = "vehicle_connected"
@@ -91,7 +91,7 @@ class AmperfieldVehicleConnectedBinarySensor(AmperfieldBinarySensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -110,7 +110,7 @@ class AmperfieldVehicleConnectedBinarySensor(AmperfieldBinarySensorBase):
         return 4 <= state <= 8
 
 
-class AmperfieldChargingAllowedBinarySensor(AmperfieldBinarySensorBase):
+class AmperfiedChargingAllowedBinarySensor(AmperfiedBinarySensorBase):
     """Binary sensor showing if the wallbox allows charging."""
 
     _attr_translation_key = "charging_allowed"
@@ -118,7 +118,7 @@ class AmperfieldChargingAllowedBinarySensor(AmperfieldBinarySensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -139,7 +139,7 @@ class AmperfieldChargingAllowedBinarySensor(AmperfieldBinarySensorBase):
         return state in (3, 5, 7)
 
 
-class AmperfieldVehicleRequestsChargingBinarySensor(AmperfieldBinarySensorBase):
+class AmperfiedVehicleRequestsChargingBinarySensor(AmperfiedBinarySensorBase):
     """Binary sensor showing if the vehicle is requesting to charge."""
 
     _attr_translation_key = "vehicle_requests_charging"
@@ -147,7 +147,7 @@ class AmperfieldVehicleRequestsChargingBinarySensor(AmperfieldBinarySensorBase):
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str | None,
     ) -> None:
@@ -167,7 +167,7 @@ class AmperfieldVehicleRequestsChargingBinarySensor(AmperfieldBinarySensorBase):
         return state in (6, 7)
 
 
-class AmperfieldDisconnectSimulationStatusBinarySensor(AmperfieldBinarySensorBase):
+class AmperfiedDisconnectSimulationStatusBinarySensor(AmperfiedBinarySensorBase):
     """Show whether disconnect simulation is currently active."""
 
     _attr_translation_key = "disconnect_simulation_status"
@@ -177,7 +177,7 @@ class AmperfieldDisconnectSimulationStatusBinarySensor(AmperfieldBinarySensorBas
 
     def __init__(
         self,
-        coordinator: AmperfieldDataUpdateCoordinator,
+        coordinator: AmperfiedDataUpdateCoordinator,
         device_info: DeviceInfo,
         serial_number: str,
     ) -> None:

@@ -9,10 +9,10 @@ import voluptuous as vol
 
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL
 
-from custom_components.amperfield_connect import config_flow
-from custom_components.amperfield_connect.const import CONF_CONTROL_MODE
-from custom_components.amperfield_connect.modbus_client import (
-    AmperfieldConnectionError,
+from custom_components.amperfied_connect import config_flow
+from custom_components.amperfied_connect.const import CONF_CONTROL_MODE
+from custom_components.amperfied_connect.modbus_client import (
+    AmperfiedConnectionError,
 )
 
 
@@ -26,7 +26,7 @@ async def test_validate_input_requires_hardware_serial(
     client.get_modbus_version = AsyncMock(return_value=1)
     client.get_serial_number = AsyncMock(return_value=None)
     client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
 
     with pytest.raises(config_flow.CannotConnect):
         await config_flow.validate_input(
@@ -45,7 +45,7 @@ async def test_validate_input_uses_serial_as_unique_id(
     client.get_modbus_version = AsyncMock(return_value=1)
     client.get_serial_number = AsyncMock(return_value="SERIAL-1")
     client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
 
     result = await config_flow.validate_input(
         MagicMock(), {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
@@ -63,10 +63,10 @@ async def test_validate_input_maps_modbus_failure_to_cannot_connect(
     client = MagicMock()
     client.connect = AsyncMock(return_value=True)
     client.get_modbus_version = AsyncMock(
-        side_effect=AmperfieldConnectionError("offline")
+        side_effect=AmperfiedConnectionError("offline")
     )
     client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
 
     with pytest.raises(config_flow.CannotConnect):
         await config_flow.validate_input(
@@ -102,7 +102,7 @@ async def test_validate_input_rejects_malformed_device_serial(
         return_value="SERIAL\N{REPLACEMENT CHARACTER}FORGED"
     )
     client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfieldModbusClient", lambda *_: client)
+    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
 
     with pytest.raises(config_flow.CannotConnect):
         await config_flow.validate_input(
@@ -212,7 +212,7 @@ async def test_options_offer_control_mode_only_for_solar(solar: bool) -> None:
     entry.data = {}
     entry.options = {}
     entry.runtime_data.supports_phase_switching = solar
-    await config_flow.AmperfieldOptionsFlow.async_step_init(flow)
+    await config_flow.AmperfiedOptionsFlow.async_step_init(flow)
     schema = flow.async_show_form.call_args.kwargs["data_schema"]
     data = schema({})
     if solar:
@@ -229,7 +229,7 @@ async def test_options_interval_edit_preserves_control_mode() -> None:
     """Options submissions must retain any fields not present in the form."""
     flow = MagicMock()
     flow.config_entry.options = {CONF_CONTROL_MODE: "power", CONF_SCAN_INTERVAL: 30}
-    await config_flow.AmperfieldOptionsFlow.async_step_init(
+    await config_flow.AmperfiedOptionsFlow.async_step_init(
         flow, {CONF_SCAN_INTERVAL: 60}
     )
     flow.async_create_entry.assert_called_once_with(
