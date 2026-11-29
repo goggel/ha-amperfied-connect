@@ -20,12 +20,16 @@ from .const import (
     CONF_CONTROL_MODE,
     CONTROL_MODE_CURRENT,
     DEFAULT_CONTROL_MODE,
+    DEFAULT_HW_MAX_CURRENT,
+    DEFAULT_HW_MIN_CURRENT,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    ISSUE_TRACKER_URL,
+    MIN_WATCHDOG_TIMEOUT,
     MODEL_MAPPING,
     PHASE_SWITCHING_ITEM_NUMBERS,
 )
-from .modbus_client import AmperfiedModbusClient
+from .modbus_client import AmperfiedModbusClient, format_layout_version
 
 type AmperfiedConfigEntry = ConfigEntry[AmperfiedRuntimeData]
 
@@ -53,6 +57,35 @@ class AmperfiedRuntimeData:
     serial_number: str
     hw_max_current: int
     supports_phase_switching: bool
+    hw_min_current: int = DEFAULT_HW_MIN_CURRENT
+
+
+def _current_limits(raw_min: Any, raw_max: Any) -> tuple[int, int]:
+    """Return sane hardware current limits from registers 101 and 100."""
+    hw_min = DEFAULT_HW_MIN_CURRENT
+    if isinstance(raw_min, int) and DEFAULT_HW_MIN_CURRENT <= raw_min <= (
+        DEFAULT_HW_MAX_CURRENT
+    ):
+        hw_min = raw_min
+    elif raw_min is not None:
+        _LOGGER.warning(
+            "Ignoring undocumented hardware minimum current %r A; using %d A",
+            raw_min,
+            DEFAULT_HW_MIN_CURRENT,
+        )
+
+    hw_max = DEFAULT_HW_MAX_CURRENT
+    if isinstance(raw_max, int) and hw_min <= raw_max <= DEFAULT_HW_MAX_CURRENT:
+        hw_max = raw_max
+    elif raw_max is not None:
+        _LOGGER.warning(
+            "Ignoring hardware maximum current %r A (below the minimum of %d A or "
+            "out of range; check the wallbox rotary switch); using %d A",
+            raw_max,
+            hw_min,
+            DEFAULT_HW_MAX_CURRENT,
+        )
+    return hw_min, hw_max
 
 
 class AmperfiedDataUpdateCoordinator(DataUpdateCoordinator):
@@ -178,7 +211,12 @@ async def _async_setup_entry(
         serial_number = device_data.get("serial_number")
         firmware_version = device_data.get("firmware_version")
         item_number = device_data.get("item_number")
-        hw_max_current = device_data.get("hw_max_current") or 16
+        layout_version = format_layout_version(device_data.get("modbus_version"))
+        hw_min_current, hw_max_current = _current_limits(
+            device_data.get("hw_min_current"), device_data.get("hw_max_current")
+        )
+        client.hw_min_current = hw_min_current
+        client.hw_max_current = hw_max_current
 
         if not serial_number or "\N{REPLACEMENT CHARACTER}" in serial_number:
             raise ConfigEntryError("Wallbox did not return a hardware serial number")
@@ -203,6 +241,32 @@ async def _async_setup_entry(
             supports_phase_switching = item_number in PHASE_SWITCHING_ITEM_NUMBERS
         else:
             supports_phase_switching = await client.probe_phase_switching()
+            _LOGGER.warning(
+                "Unknown Amperfied item number %r (serial %s, firmware %s, Modbus "
+                "register layout %s). Phase switching was %s by probing register "
+                "5001, so the solar/phase-switching entities are %s. If this does "
+                "not match your wallbox, please report these details at %s",
+                item_number,
+                serial_number,
+                firmware_version,
+                layout_version,
+                "detected" if supports_phase_switching else "not detected",
+                "enabled" if supports_phase_switching else "not created",
+                ISSUE_TRACKER_URL,
+            )
+
+        watchdog_timeout = device_data.get("watchdog_timeout")
+        if watchdog_timeout is not None and 0 < watchdog_timeout < (
+            MIN_WATCHDOG_TIMEOUT
+        ):
+            _LOGGER.warning(
+                "The wallbox watchdog timeout (register 257) is only %.3f s. That "
+                "is too short to keep alive reliably, so the wallbox may fall back "
+                "to its FailSafe current. Set it to 0 (off) or at least %.0f s with "
+                "the 'Watchdog timeout' entity",
+                watchdog_timeout,
+                MIN_WATCHDOG_TIMEOUT,
+            )
 
         client.control_mode = (
             entry.options.get(CONF_CONTROL_MODE, DEFAULT_CONTROL_MODE)
@@ -217,11 +281,15 @@ async def _async_setup_entry(
         )
 
         _LOGGER.info(
-            "Found Amperfied Wallbox: serial=%s, model=%s, firmware=%s, max_current=%dA",
+            "Found Amperfied Wallbox: serial=%s, model=%s, firmware=%s, "
+            "layout=%s, current=%d-%dA, watchdog=%ss",
             serial_number,
             model_name,
             firmware_version,
+            layout_version,
+            hw_min_current,
             hw_max_current,
+            watchdog_timeout,
         )
 
         configuration_host = host
@@ -269,6 +337,7 @@ async def _async_setup_entry(
         serial_number=serial_number,
         hw_max_current=hw_max_current,
         supports_phase_switching=supports_phase_switching,
+        hw_min_current=hw_min_current,
     )
 
     _LOGGER.debug("Setting up platforms: %s", PLATFORMS)

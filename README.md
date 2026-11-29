@@ -84,7 +84,9 @@ The wallbox can be found by:
 
 ### Watchdog Timer
 
-The integration keeps Modbus communication active with polling and a heartbeat that are below the wallbox watchdog default. If communication is lost, the wallbox will use the **Failsafe Current** setting when watchdog timeout mode is active.
+If the wallbox sees no successful Modbus request within the **Watchdog timeout** (register 257, default 15 s, `0` = off), it switches to the **Failsafe Current**. Regular polling already counts as communication. The integration only sends an extra keep-alive request when the connection has been idle for 60 % of the watchdog timeout, for example with a long scan interval. With the watchdog off, no keep-alive is sent.
+
+The **Watchdog timeout** entity (disabled by default, under Configuration) reads and sets the value. Allowed values are `0` (off) or `5`–`65` s. The wallbox keeps the value across power cycles.
 
 ### Phase Switching (Solar/Solar Pro Only)
 
@@ -153,4 +155,4 @@ This is an independent community integration, not officially affiliated with or 
 
 ## Credits
 
-Based on the [official Amperfied Wallbox Connect Series Modbus TCP documentation](https://wallbox.amperfied.com/support/wissensdatenbank/connect-series/) (Version 1.0.8 - 2.0.4). Manufacturer manuals and logos are not distributed with this project.
+Based on the [official Amperfied Wallbox Connect Series Modbus TCP documentation](https://wallbox.amperfied.com/support/wissensdatenbank/connect-series/) (Version 1.0.8 - 2.0.4). Manufacturer manuals and logos are not distributed with this project; the integration icon is a generic charger symbol.

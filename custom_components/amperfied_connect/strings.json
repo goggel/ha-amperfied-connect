@@ -21,18 +21,20 @@
       },
       "discovery_confirm": {
         "title": "Set up discovered wallbox",
-        "description": "Amperfied Wallbox {name} was found at {host}. Do you want to add it?"
+        "description": "An Amperfied wallbox ({name}) was found at {host}. Home Assistant connects to it only after you confirm. The wallbox accepts a single Modbus connection, so make sure no other Modbus client (for example evcc) is using it."
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to the Wallbox. Please check the IP address and port.",
-      "unknown": "Unexpected error occurred"
+      "unknown": "Unexpected error occurred",
+      "invalid_host": "Enter a valid IP address or hostname (no URL, path or port)."
     },
     "abort": {
       "already_configured": "Device is already configured",
       "reconfigure_successful": "Configuration updated successfully",
       "cannot_connect": "Failed to connect to the discovered Wallbox.",
-      "unknown": "Unexpected error occurred"
+      "unknown": "Unexpected error occurred",
+      "unique_id_mismatch": "The wallbox at this address is a different device than the one configured in this entry."
     },
     "flow_title": "{name}"
   },
@@ -158,6 +160,9 @@
       },
       "phase_switch_waiting": {
         "name": "Phase switch waiting time"
+      },
+      "watchdog_timeout": {
+        "name": "Watchdog timeout"
       }
     },
     "switch": {

@@ -21,18 +21,20 @@
       },
       "discovery_confirm": {
         "title": "Gefundene Wallbox einrichten",
-        "description": "Die Amperfied Wallbox {name} wurde unter {host} gefunden. Möchtest du sie hinzufügen?"
+        "description": "Eine Amperfied Wallbox ({name}) wurde unter {host} gefunden. Home Assistant verbindet sich erst nach deiner Bestätigung. Die Wallbox erlaubt nur eine Modbus-Verbindung – stelle sicher, dass kein anderer Modbus-Client (z. B. evcc) sie verwendet."
       }
     },
     "error": {
       "cannot_connect": "Verbindung zur Wallbox fehlgeschlagen. Bitte überprüfen Sie die IP-Adresse und den Port.",
-      "unknown": "Ein unerwarteter Fehler ist aufgetreten"
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten",
+      "invalid_host": "Gib eine gültige IP-Adresse oder einen Hostnamen ein (ohne URL, Pfad oder Port)."
     },
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",
       "reconfigure_successful": "Konfiguration erfolgreich aktualisiert",
       "cannot_connect": "Verbindung zur gefundenen Wallbox fehlgeschlagen.",
-      "unknown": "Unerwarteter Fehler"
+      "unknown": "Unerwarteter Fehler",
+      "unique_id_mismatch": "Unter dieser Adresse ist eine andere Wallbox erreichbar als die in diesem Eintrag konfigurierte."
     },
     "flow_title": "{name}"
   },
@@ -158,6 +160,9 @@
       },
       "phase_switch_waiting": {
         "name": "Phasenumschalt-Wartezeit"
+      },
+      "watchdog_timeout": {
+        "name": "Watchdog-Timeout"
       }
     },
     "switch": {

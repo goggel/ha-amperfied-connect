@@ -15,6 +15,22 @@ CONTROL_MODE_POWER = "power"
 DEFAULT_CONTROL_MODE = CONTROL_MODE_POWER
 CONF_NAME_PREFIX = "name_prefix"
 DEFAULT_NAME_PREFIX = "Wallbox"
+# Last six hex digits of the wallbox MAC address. The wallbox announces itself
+# as "HDM-SMART-CONNECT-<suffix>", so discovery can recognise a configured or
+# ignored wallbox without opening its single Modbus connection.
+CONF_MAC_SUFFIX = "mac_suffix"
+
+# Documented current limits (registers 100/101/261/262, steps of 1 A / 0.1 A).
+DEFAULT_HW_MIN_CURRENT = 6
+DEFAULT_HW_MAX_CURRENT = 16
+
+# Register 257: the wallbox enters TimeOut mode (FailSafe current) when no
+# successful Modbus exchange happened within this period. 0 disables it.
+DEFAULT_WATCHDOG_TIMEOUT = 15.0  # seconds, documented factory default
+MIN_WATCHDOG_TIMEOUT = 5.0  # seconds, shortest value we can reliably keep alive
+MAX_WATCHDOG_TIMEOUT = 65.0  # seconds, register limit is 65.535 s
+
+ISSUE_TRACKER_URL = "https://github.com/goggel/ha-amperfied-connect/issues"
 
 # Modbus Register Addresses
 REG_MODBUS_VERSION = 4
@@ -327,6 +343,13 @@ REGISTER_MAP: dict[str, RegisterSpec] = {
         decoder=_decode_string,
     ),
     # Holding registers (control values)
+    "watchdog_timeout": RegisterSpec(
+        register_type="holding",
+        start_address=REG_WATCHDOG_TIMEOUT,
+        count=1,
+        decoder=_decode_uint16,
+        scale=1000.0,  # register is in ms, exposed in seconds
+    ),
     "remote_lock": RegisterSpec(
         register_type="holding",
         start_address=REG_REMOTE_LOCK,

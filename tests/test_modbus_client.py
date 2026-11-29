@@ -132,20 +132,25 @@ async def test_illegal_address_isolated_to_optional_key(
     assert transport.input_calls == [(5000, 2), (5000, 1), (5001, 1)]
 
 
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        (AsyncMock(return_value=Response([1])), True),
+        (AsyncMock(return_value=ErrorResponse(module.MODBUS_ILLEGAL_ADDRESS)), False),
+        # Other exception codes or timeouts from unknown models must not block
+        # setup forever; they are logged and treated as "not supported".
+        (AsyncMock(return_value=ErrorResponse(4)), False),
+        (AsyncMock(side_effect=TimeoutError("no reply")), False),
+    ],
+)
 @pytest.mark.asyncio
-async def test_phase_switch_probe_only_accepts_illegal_address(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_phase_switch_probe_never_blocks_setup(
+    monkeypatch: pytest.MonkeyPatch, handler: AsyncMock, expected: bool
 ) -> None:
-    """Illegal address means unsupported; transport errors still propagate."""
+    """Only a valid reply from register 5001 enables phase switching."""
     client, transport = make_client(monkeypatch)
-    transport.input_handler = AsyncMock(
-        return_value=ErrorResponse(module.MODBUS_ILLEGAL_ADDRESS)
-    )
-    assert await client.probe_phase_switching() is False
-
-    transport.input_handler = AsyncMock(side_effect=OSError("offline"))
-    with pytest.raises(module.AmperfiedConnectionError):
-        await client.probe_phase_switching()
+    transport.input_handler = handler
+    assert await client.probe_phase_switching() is expected
 
 
 @pytest.mark.parametrize(
@@ -295,3 +300,102 @@ async def test_control_modes_prevent_conflicting_register_writes(
     client.control_mode = mode
     assert await client._write_using_register_map(key, value) is allowed
     assert transport.write_register.await_count == int(allowed)
+
+
+@pytest.mark.parametrize(
+    ("value", "allowed"),
+    [(0, True), (4.9, False), (5, True), (15, True), (65, True), (66, False)],
+)
+@pytest.mark.asyncio
+async def test_watchdog_timeout_writes_are_limited(
+    monkeypatch: pytest.MonkeyPatch, value: float, allowed: bool
+) -> None:
+    """Too-short watchdogs would trip FailSafe mode; values are written in ms."""
+    client, transport = make_client(monkeypatch)
+    assert await client.set_watchdog_timeout(value) is allowed
+    if allowed:
+        transport.write_register.assert_awaited_once_with(
+            address=257, value=round(value * 1000)
+        )
+        assert client.watchdog_timeout == value
+    else:
+        transport.write_register.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_current_writes_respect_hardware_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Registers 100/101 narrow the documented 6-16 A range."""
+    client, _ = make_client(monkeypatch)
+    client.hw_min_current = 8
+    client.hw_max_current = 10
+    assert await client.set_max_current(7) is False
+    assert await client.set_max_current(11) is False
+    assert await client.set_failsafe_current(10.5) is False
+    assert await client.set_max_current(0) is True
+    assert await client.set_failsafe_current(8) is True
+
+
+@pytest.mark.parametrize(
+    ("watchdog", "interval"),
+    [(None, 9.0), (15.0, 9.0), (5.0, 3.0), (0.5, 1.0), (0.0, None)],
+)
+@pytest.mark.asyncio
+async def test_heartbeat_interval_follows_watchdog(
+    monkeypatch: pytest.MonkeyPatch, watchdog: float | None, interval: float | None
+) -> None:
+    """The keep-alive is derived from register 257 and disabled with it."""
+    client, _ = make_client(monkeypatch)
+    client._watchdog_timeout = watchdog
+    assert client.heartbeat_interval == pytest.approx(interval)
+
+
+@pytest.mark.asyncio
+async def test_device_info_reads_watchdog_and_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setup learns the watchdog so the heartbeat matches the wallbox."""
+    client, transport = make_client(monkeypatch)
+
+    async def holding(address: int, count: int):
+        return Response([30000] if address == 257 else [0] * count)
+
+    transport.holding_handler = holding
+    data = await client.fetch_device_info()
+
+    assert {"hw_min_current", "hw_max_current", "modbus_version"} <= data.keys()
+    assert data["watchdog_timeout"] == 30.0
+    assert client.watchdog_timeout == 30.0
+    assert (257, 1) in transport.holding_calls
+
+
+async def _run_heartbeat(
+    monkeypatch: pytest.MonkeyPatch, watchdog: float, busy: bool
+) -> list[tuple[int, int]]:
+    monkeypatch.setattr(module, "MIN_HEARTBEAT_INTERVAL", 0.01)
+    client, transport = make_client(monkeypatch)
+    client._watchdog_timeout = watchdog
+    client._start_heartbeat()
+    for _ in range(10):
+        if busy:
+            await client.get_charging_state()
+        await asyncio.sleep(0.01)
+    await client.close()
+    return [call for call in transport.input_calls if call == (4, 1)]
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_only_runs_when_the_connection_is_idle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regular polls satisfy the watchdog, so no extra requests are sent."""
+    assert await _run_heartbeat(monkeypatch, watchdog=0.05, busy=False)
+    assert not await _run_heartbeat(monkeypatch, watchdog=0.05, busy=True)
+    assert not await _run_heartbeat(monkeypatch, watchdog=0.0, busy=False)
+
+
+def test_layout_version_is_formatted_from_hex_digits() -> None:
+    """Register 4 encodes 1.0.8 as 0x108."""
+    assert module.format_layout_version(0x108) == "1.0.8"
+    assert module.format_layout_version(None) == "unknown"

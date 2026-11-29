@@ -8,21 +8,37 @@ import ipaddress
 import logging
 import math
 import re
+import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pymodbus.client import AsyncModbusTcpClient
 
-from .const import CONTROL_MODE_CURRENT, CONTROL_MODE_POWER, REGISTER_MAP
+from .const import (
+    CONTROL_MODE_CURRENT,
+    CONTROL_MODE_POWER,
+    DEFAULT_HW_MAX_CURRENT,
+    DEFAULT_HW_MIN_CURRENT,
+    DEFAULT_WATCHDOG_TIMEOUT,
+    MAX_WATCHDOG_TIMEOUT,
+    MIN_WATCHDOG_TIMEOUT,
+    REGISTER_MAP,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 # Modbus operation delay
 MODBUS_DELAY = 0.05  # 50ms
 
-# Keep-alive interval must stay below the wallbox watchdog default of 15 seconds.
-HEARTBEAT_INTERVAL = 10.0
+# The wallbox documentation (register 257) only requires "at least one
+# successful Modbus TCP communication" within the watchdog period; it does not
+# describe an idle TCP timeout. Regular coordinator polls therefore already
+# satisfy the watchdog. The heartbeat only sends a request when nothing else
+# talked to the wallbox for this fraction of the watchdog timeout, e.g. with a
+# long scan interval or when no entity is listening.
+HEARTBEAT_WATCHDOG_FRACTION = 0.6
+MIN_HEARTBEAT_INTERVAL = 1.0
 
 # Known readable ranges. Requests inside the same range can safely be combined;
 # gaps between ranges may contain reserved registers and must not be spanned.
@@ -35,6 +51,7 @@ READ_BLOCKS: tuple[tuple[str, int, int], ...] = (
     ("input", 1250, 1290),
     ("input", 1300, 1340),
     ("input", 5000, 5003),
+    ("holding", 257, 257),
     ("holding", 259, 259),
     ("holding", 261, 262),
     ("holding", 500, 505),
@@ -47,6 +64,7 @@ MODBUS_ILLEGAL_ADDRESS = 2
 # helper into an arbitrary Modbus write primitive.
 WRITABLE_DATA_KEYS = frozenset(
     {
+        "watchdog_timeout",
         "remote_lock",
         "max_current",
         "failsafe_current",
@@ -111,12 +129,31 @@ def validate_port(port: int) -> int:
     return port
 
 
-def _is_allowed_write_value(data_key: str, value: int | float) -> bool:
+def format_layout_version(version: int | None) -> str:
+    """Format register 4: each hex digit is one version part (0x108 = 1.0.8)."""
+    if version is None:
+        return "unknown"
+    return ".".join(f"{version:x}")
+
+
+def _is_allowed_write_value(
+    data_key: str,
+    value: int | float,
+    *,
+    min_current: float = DEFAULT_HW_MIN_CURRENT,
+    max_current: float = DEFAULT_HW_MAX_CURRENT,
+) -> bool:
     """Return whether a value is safe for the documented register contract."""
     if data_key in {"remote_lock", "disconnect_simulation"}:
         return value in {0, 1}
     if data_key in {"max_current", "failsafe_current"}:
-        return value == 0 or 6 <= value <= 16
+        return value == 0 or (
+            max(min_current, DEFAULT_HW_MIN_CURRENT)
+            <= value
+            <= min(max_current, DEFAULT_HW_MAX_CURRENT)
+        )
+    if data_key == "watchdog_timeout":
+        return value == 0 or MIN_WATCHDOG_TIMEOUT <= value <= MAX_WATCHDOG_TIMEOUT
     if data_key == "max_power_target":
         return value == 0 or 1400 <= value <= 11040
     if data_key == "phase_switch_control":
@@ -163,7 +200,12 @@ class AmperfiedModbusClient:
         self._heartbeat_task: asyncio.Task | None = None
         self._shutdown = False
         self._suspended = False
+        self._last_success = time.monotonic()
+        # Seconds; None until register 257 has been read (assume the default).
+        self._watchdog_timeout: float | None = None
         self.control_mode = CONTROL_MODE_CURRENT
+        self.hw_min_current: int = DEFAULT_HW_MIN_CURRENT
+        self.hw_max_current: int = DEFAULT_HW_MAX_CURRENT
         _LOGGER.debug("Initialized async Modbus client for %s:%s", self.host, self.port)
 
     async def connect(self, *, start_heartbeat: bool = True) -> bool:
@@ -210,6 +252,40 @@ class AmperfiedModbusClient:
             self._start_heartbeat()
         return connected
 
+    @property
+    def watchdog_timeout(self) -> float | None:
+        """Return the last known watchdog timeout in seconds (0 = disabled)."""
+        return self._watchdog_timeout
+
+    @property
+    def heartbeat_interval(self) -> float | None:
+        """Return the maximum idle time before a keep-alive, None if not needed."""
+        timeout = (
+            DEFAULT_WATCHDOG_TIMEOUT
+            if self._watchdog_timeout is None
+            else self._watchdog_timeout
+        )
+        if timeout <= 0:
+            return None
+        return max(MIN_HEARTBEAT_INTERVAL, timeout * HEARTBEAT_WATCHDOG_FRACTION)
+
+    def _apply_watchdog_timeout(self, seconds: float | None) -> None:
+        """Track a watchdog value read from or written to the wallbox."""
+        if seconds is None or seconds == self._watchdog_timeout:
+            return
+        _LOGGER.debug("Wallbox watchdog timeout is %.3f s", seconds)
+        self._watchdog_timeout = seconds
+        # Restart the heartbeat so it immediately uses the new interval (or
+        # stops when the watchdog was disabled, or starts when re-enabled).
+        task = self._heartbeat_task
+        if task is not None and task is asyncio.current_task():
+            return
+        if task is not None and not task.done():
+            task.cancel()
+        self._heartbeat_task = None
+        if task is not None:
+            self._start_heartbeat()
+
     def _start_heartbeat(self) -> None:
         """Start the heartbeat task if it is not already running."""
         if self._shutdown or self._suspended:
@@ -250,15 +326,24 @@ class AmperfiedModbusClient:
             _LOGGER.debug("Client connected successfully")
 
     async def _heartbeat(self) -> None:
-        """Heartbeat task to keep connection alive.
+        """Keep the wallbox watchdog satisfied while no other request runs.
 
-        Periodically reads the modbus version register to prevent
-        the wallbox from closing idle connections.
+        Only sends a request (read of the layout version register) when no
+        successful Modbus exchange happened for ``heartbeat_interval``.
         """
-        _LOGGER.debug("Heartbeat task started (interval: %.1fs)", HEARTBEAT_INTERVAL)
+        _LOGGER.debug(
+            "Heartbeat task started (max idle: %s s)", self.heartbeat_interval
+        )
         while not self._shutdown:
             try:
-                await asyncio.sleep(HEARTBEAT_INTERVAL)
+                interval = self.heartbeat_interval
+                if interval is None:
+                    _LOGGER.debug("Watchdog disabled; heartbeat not needed")
+                    break
+                idle = time.monotonic() - self._last_success
+                if idle < interval:
+                    await asyncio.sleep(interval - idle)
+                    continue
                 if self._shutdown:
                     break
 
@@ -271,6 +356,8 @@ class AmperfiedModbusClient:
                 break
             except Exception as err:
                 _LOGGER.debug("Heartbeat error: %s", err)
+                # Avoid a busy loop while the wallbox is unreachable.
+                await asyncio.sleep(MIN_HEARTBEAT_INTERVAL)
         _LOGGER.debug("Heartbeat task stopped")
 
     async def _with_delay(self, operation: Callable[[], Awaitable[Any]]) -> Any:
@@ -326,6 +413,7 @@ class AmperfiedModbusClient:
                 operation=f"reading {register_type} registers {address}-{address + count - 1}",
                 allow_unsupported=allow_unsupported,
             )
+            self._last_success = time.monotonic()
             registers = result.registers
             if len(registers) != count:
                 raise AmperfiedProtocolError(
@@ -375,7 +463,12 @@ class AmperfiedModbusClient:
         ):
             _LOGGER.error("Refusing invalid numeric value for '%s'", data_key)
             return False
-        if not _is_allowed_write_value(data_key, value):
+        if not _is_allowed_write_value(
+            data_key,
+            value,
+            min_current=self.hw_min_current,
+            max_current=self.hw_max_current,
+        ):
             _LOGGER.error("Refusing unsafe value for '%s'", data_key)
             return False
 
@@ -405,9 +498,12 @@ class AmperfiedModbusClient:
                 result,
                 operation=f"writing register {spec.start_address} for {data_key}",
             )
+            self._last_success = time.monotonic()
             _LOGGER.debug(
                 "Successfully wrote %s = %s (raw: %d)", data_key, value, write_value
             )
+            if data_key == "watchdog_timeout":
+                self._apply_watchdog_timeout(write_value / 1000)
             return True
 
         try:
@@ -527,6 +623,16 @@ class AmperfiedModbusClient:
         return await self._read_using_register_map("disconnect_simulation")
 
     # --- Write accessors ---
+
+    async def get_watchdog_timeout(self) -> float | None:
+        """Watchdog timeout in seconds (0 = disabled)."""
+        value = await self._read_using_register_map("watchdog_timeout")
+        self._apply_watchdog_timeout(value)
+        return value
+
+    async def set_watchdog_timeout(self, seconds: float) -> bool:
+        _LOGGER.info("Setting watchdog timeout to %.3f s", seconds)
+        return await self._write_using_register_map("watchdog_timeout", seconds)
 
     async def set_remote_lock(self, locked: bool) -> bool:
         _LOGGER.info("Setting remote lock to %s", "locked" if locked else "unlocked")
@@ -705,6 +811,8 @@ class AmperfiedModbusClient:
                     spec, registers[offset : offset + spec.count]
                 )
 
+        if "watchdog_timeout" in data:
+            self._apply_watchdog_timeout(data["watchdog_timeout"])
         return data
 
     @staticmethod
@@ -714,7 +822,12 @@ class AmperfiedModbusClient:
         return raw / spec.scale if spec.scale else raw
 
     async def probe_phase_switching(self) -> bool:
-        """Return whether the phase-switch state register is supported."""
+        """Return whether the phase-switch state register is supported.
+
+        Only used for item numbers that are not in the model table. Any
+        failure is treated as "not supported" so an unexpected reply from an
+        unknown model cannot block setup forever; the caller logs details.
+        """
         spec = REGISTER_MAP["phase_switch_state"]
         try:
             await self._read_range(
@@ -724,6 +837,19 @@ class AmperfiedModbusClient:
                 allow_unsupported=True,
             )
         except AmperfiedUnsupportedRegisterError:
+            _LOGGER.debug(
+                "Register %d is not supported (illegal address); no phase switching",
+                spec.start_address,
+            )
+            return False
+        except AmperfiedModbusError as err:
+            _LOGGER.warning(
+                "Phase-switching probe of register %d on %s failed (%s); "
+                "assuming the wallbox has no phase switching",
+                spec.start_address,
+                self.host,
+                err,
+            )
             return False
         return True
 
@@ -731,7 +857,15 @@ class AmperfiedModbusClient:
         """Fetch device identification information."""
         _LOGGER.debug("Fetching device identification info")
         data = await self._do_fetch_selected_data(
-            {"serial_number", "firmware_version", "item_number", "hw_max_current"}
+            {
+                "serial_number",
+                "firmware_version",
+                "item_number",
+                "hw_max_current",
+                "hw_min_current",
+                "modbus_version",
+                "watchdog_timeout",
+            }
         )
         _LOGGER.debug(
             "Device info: serial=%s, firmware=%s, item=%s",

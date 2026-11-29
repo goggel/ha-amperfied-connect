@@ -307,9 +307,10 @@ class AmperfiedEnergySensor(AmperfiedSensorBase):
             self._attr_unique_id = self._unique_id("energy_installation")
             self._attr_entity_registry_enabled_default = False
         else:  # cycle
+            # Restarts at 0 for every charging cycle; TOTAL_INCREASING treats
+            # that drop as a meter reset instead of negative consumption.
             self._attr_translation_key = "energy_cycle"
             self._attr_unique_id = self._unique_id("energy_cycle")
-            self._attr_state_class = SensorStateClass.TOTAL
 
     @property
     def native_value(self) -> float | None:

@@ -50,9 +50,10 @@ custom_components/amperfied_connect/
 The `AmperfiedModbusClient` uses one shared async TCP client per config entry:
 
 - All operations acquire an async lock before talking to the wallbox
-- Runtime setup calls `connect()` once and starts a 10s heartbeat
+- Runtime setup calls `connect()` once and starts an idle-only heartbeat
+- The heartbeat only sends a request when no successful Modbus exchange happened for 60% of the watchdog timeout (register 257, read at setup; default 15 s; 0 = off, then no heartbeat). Normal polling already satisfies the watchdog.
 - `close()` stops the heartbeat and releases the TCP connection on unload/reconfigure
-- This prevents concurrent requests while staying below the wallbox's default 15s watchdog timeout
+- Discovery (zeroconf/DHCP) never opens a Modbus connection; wallboxes are matched by the MAC suffix in `HDM-SMART-CONNECT-xxxxxx` and only contacted after the user confirms
 
 For efficiency, batch methods are used:
 

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberMode,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfElectricCurrent, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
@@ -14,7 +18,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AmperfiedDataUpdateCoordinator
-from .const import CONTROL_MODE_CURRENT, CONTROL_MODE_POWER
+from .const import (
+    CONTROL_MODE_CURRENT,
+    CONTROL_MODE_POWER,
+    DEFAULT_HW_MIN_CURRENT,
+    MAX_WATCHDOG_TIMEOUT,
+    MIN_WATCHDOG_TIMEOUT,
+)
 from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,13 +32,15 @@ _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 1
 
 
-def _validate_current(value: float, max_value: float, field_name: str) -> None:
+def _validate_current(
+    value: float, min_value: float, max_value: float, field_name: str
+) -> None:
     """Validate wallbox current setting: either off or normal charging range."""
-    if value == 0 or 6 <= value <= max_value:
+    if value == 0 or min_value <= value <= max_value:
         return
 
     raise HomeAssistantError(
-        f"{field_name} must be 0 A or between 6.0 A and {max_value:.1f} A"
+        f"{field_name} must be 0 A or between {min_value:.1f} A and {max_value:.1f} A"
     )
 
 
@@ -44,14 +56,26 @@ async def async_setup_entry(
     device_info: DeviceInfo = runtime_data.device_info
     serial_number: str = runtime_data.serial_number
     hw_max_current: int = runtime_data.hw_max_current
+    hw_min_current: int = runtime_data.hw_min_current
 
     entities: list[NumberEntity] = [
         AmperfiedMaxCurrentNumber(
-            coordinator, client, device_info, serial_number, hw_max_current
+            coordinator,
+            client,
+            device_info,
+            serial_number,
+            hw_max_current,
+            hw_min_current,
         ),
         AmperfiedFailsafeCurrentNumber(
-            coordinator, client, device_info, serial_number, hw_max_current
+            coordinator,
+            client,
+            device_info,
+            serial_number,
+            hw_max_current,
+            hw_min_current,
         ),
+        AmperfiedWatchdogTimeoutNumber(coordinator, client, device_info, serial_number),
     ]
 
     if runtime_data.supports_phase_switching:
@@ -135,11 +159,13 @@ class AmperfiedMaxCurrentNumber(AmperfiedNumberBase):
         device_info: DeviceInfo,
         serial_number: str | None,
         hw_max_current: int,
+        hw_min_current: int = DEFAULT_HW_MIN_CURRENT,
     ) -> None:
         """Initialize the number entity."""
         super().__init__(coordinator, client, device_info, serial_number)
         self._attr_unique_id = self._unique_id("max_current")
         self._attr_native_max_value = float(hw_max_current)
+        self._hw_min_current = float(hw_min_current)
         self._optimistic_value: float | None = None
 
     @property
@@ -156,7 +182,9 @@ class AmperfiedMaxCurrentNumber(AmperfiedNumberBase):
 
     async def async_set_native_value(self, value: float) -> None:
         """Set new value with optimistic update."""
-        _validate_current(value, self.native_max_value, "Maximum current")
+        _validate_current(
+            value, self._hw_min_current, self.native_max_value, "Maximum current"
+        )
         _LOGGER.debug("Setting max current to %.1f A", value)
         self._optimistic_value = value
         self.async_write_ha_state()
@@ -187,11 +215,13 @@ class AmperfiedFailsafeCurrentNumber(AmperfiedNumberBase):
         device_info: DeviceInfo,
         serial_number: str | None,
         hw_max_current: int,
+        hw_min_current: int = DEFAULT_HW_MIN_CURRENT,
     ) -> None:
         """Initialize the number entity."""
         super().__init__(coordinator, client, device_info, serial_number)
         self._attr_unique_id = self._unique_id("failsafe_current")
         self._attr_native_max_value = float(hw_max_current)
+        self._hw_min_current = float(hw_min_current)
         self._optimistic_value: float | None = None
 
     @property
@@ -208,7 +238,9 @@ class AmperfiedFailsafeCurrentNumber(AmperfiedNumberBase):
 
     async def async_set_native_value(self, value: float) -> None:
         """Set new value with optimistic update."""
-        _validate_current(value, self.native_max_value, "Failsafe current")
+        _validate_current(
+            value, self._hw_min_current, self.native_max_value, "Failsafe current"
+        )
         _LOGGER.debug("Setting failsafe current to %.1f A", value)
         self._optimistic_value = value
         self.async_write_ha_state()
@@ -383,4 +415,64 @@ class AmperfiedPhaseSwitchWaitingNumber(AmperfiedNumberBase):
             raise HomeAssistantError(
                 f"Failed to set phase switch waiting time to {seconds} s"
             )
+        await self.coordinator.async_request_refresh()
+
+
+class AmperfiedWatchdogTimeoutNumber(AmperfiedNumberBase):
+    """Modbus watchdog timeout (register 257).
+
+    If no successful Modbus exchange happens within this time, the wallbox
+    enters TimeOut mode and charges with the FailSafe current. 0 disables it.
+    """
+
+    _attr_translation_key = "watchdog_timeout"
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_native_min_value = 0
+    _attr_native_max_value = MAX_WATCHDOG_TIMEOUT
+    _attr_native_step = 1
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+    _required_data_keys = ["watchdog_timeout"]
+
+    def __init__(
+        self,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
+        device_info: DeviceInfo,
+        serial_number: str | None,
+    ) -> None:
+        """Initialize the number entity."""
+        super().__init__(coordinator, client, device_info, serial_number)
+        self._attr_unique_id = self._unique_id("watchdog_timeout")
+        self._optimistic_value: float | None = None
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the current value, using optimistic value if set."""
+        if self._optimistic_value is not None:
+            return self._optimistic_value
+        return self.coordinator.data.get("watchdog_timeout")
+
+    def _handle_coordinator_update(self) -> None:
+        """Clear optimistic value when coordinator provides fresh data."""
+        self._optimistic_value = None
+        super()._handle_coordinator_update()
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set new value with optimistic update."""
+        if value != 0 and not MIN_WATCHDOG_TIMEOUT <= value <= MAX_WATCHDOG_TIMEOUT:
+            raise HomeAssistantError(
+                f"Watchdog timeout must be 0 s (off) or between "
+                f"{MIN_WATCHDOG_TIMEOUT:.0f} s and {MAX_WATCHDOG_TIMEOUT:.0f} s"
+            )
+        _LOGGER.debug("Setting watchdog timeout to %.3f s", value)
+        self._optimistic_value = value
+        self.async_write_ha_state()
+        success = await self.client.set_watchdog_timeout(value)
+        if not success:
+            _LOGGER.error("Failed to set watchdog timeout to %.3f s", value)
+            self._optimistic_value = None
+            self.async_write_ha_state()
+            raise HomeAssistantError(f"Failed to set watchdog timeout to {value} s")
         await self.coordinator.async_request_refresh()
