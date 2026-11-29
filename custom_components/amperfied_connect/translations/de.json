@@ -18,6 +18,10 @@
           "port": "Port",
           "scan_interval": "Aktualisierungsintervall (Sekunden)"
         }
+      },
+      "discovery_confirm": {
+        "title": "Gefundene Wallbox einrichten",
+        "description": "Die Amperfied Wallbox {name} wurde unter {host} gefunden. Möchtest du sie hinzufügen?"
       }
     },
     "error": {
@@ -26,8 +30,11 @@
     },
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",
-      "reconfigure_successful": "Konfiguration erfolgreich aktualisiert"
-    }
+      "reconfigure_successful": "Konfiguration erfolgreich aktualisiert",
+      "cannot_connect": "Verbindung zur gefundenen Wallbox fehlgeschlagen.",
+      "unknown": "Unerwarteter Fehler"
+    },
+    "flow_title": "{name}"
   },
   "options": {
     "step": {
@@ -50,10 +57,18 @@
   },
   "entity": {
     "binary_sensor": {
-      "vehicle_connected": { "name": "Fahrzeug angeschlossen" },
-      "charging_allowed": { "name": "Laden erlaubt" },
-      "vehicle_requests_charging": { "name": "Fahrzeug fordert Laden an" },
-      "disconnect_simulation_status": { "name": "Trennungssimulation aktiv" }
+      "vehicle_connected": {
+        "name": "Fahrzeug angeschlossen"
+      },
+      "charging_allowed": {
+        "name": "Laden erlaubt"
+      },
+      "vehicle_requests_charging": {
+        "name": "Fahrzeug fordert Laden an"
+      },
+      "disconnect_simulation_status": {
+        "name": "Trennungssimulation aktiv"
+      }
     },
     "sensor": {
       "charging_state": {
@@ -71,21 +86,51 @@
           "fault": "Störung"
         }
       },
-      "current_l1": { "name": "Strom L1" },
-      "current_l2": { "name": "Strom L2" },
-      "current_l3": { "name": "Strom L3" },
-      "voltage_l1": { "name": "Spannung L1" },
-      "voltage_l2": { "name": "Spannung L2" },
-      "voltage_l3": { "name": "Spannung L3" },
-      "power": { "name": "Leistung" },
-      "power_l1": { "name": "Leistung L1" },
-      "power_l2": { "name": "Leistung L2" },
-      "power_l3": { "name": "Leistung L3" },
-      "temperature": { "name": "Temperatur" },
-      "energy_poweron": { "name": "Energie seit Einschalten" },
-      "energy_installation": { "name": "Energie seit Installation" },
-      "energy_cycle": { "name": "Energie Ladezyklus" },
-      "hw_max_current": { "name": "Hardware Maximalstrom" },
+      "current_l1": {
+        "name": "Strom L1"
+      },
+      "current_l2": {
+        "name": "Strom L2"
+      },
+      "current_l3": {
+        "name": "Strom L3"
+      },
+      "voltage_l1": {
+        "name": "Spannung L1"
+      },
+      "voltage_l2": {
+        "name": "Spannung L2"
+      },
+      "voltage_l3": {
+        "name": "Spannung L3"
+      },
+      "power": {
+        "name": "Leistung"
+      },
+      "power_l1": {
+        "name": "Leistung L1"
+      },
+      "power_l2": {
+        "name": "Leistung L2"
+      },
+      "power_l3": {
+        "name": "Leistung L3"
+      },
+      "temperature": {
+        "name": "Temperatur"
+      },
+      "energy_poweron": {
+        "name": "Energie seit Einschalten"
+      },
+      "energy_installation": {
+        "name": "Energie seit Installation"
+      },
+      "energy_cycle": {
+        "name": "Energie Ladezyklus"
+      },
+      "hw_max_current": {
+        "name": "Hardware Maximalstrom"
+      },
       "phase_switch_state": {
         "name": "Phasenumschaltzustand",
         "state": {
@@ -94,20 +139,36 @@
           "3_phases": "3 Phasen"
         }
       },
-      "max_power_set": { "name": "Maximale Leistung eingestellt" }
+      "max_power_set": {
+        "name": "Maximale Leistung eingestellt"
+      }
     },
     "number": {
-      "max_current": { "name": "Maximalstrom" },
-      "failsafe_current": { "name": "Failsafe Strom" },
-      "max_power_target": { "name": "Maximale Zielleistung" },
-      "phase_switch_duration": { "name": "Phasenumschaltdauer" },
-      "phase_switch_waiting": { "name": "Phasenumschalt-Wartezeit" }
+      "max_current": {
+        "name": "Maximalstrom"
+      },
+      "failsafe_current": {
+        "name": "Failsafe Strom"
+      },
+      "max_power_target": {
+        "name": "Maximale Zielleistung"
+      },
+      "phase_switch_duration": {
+        "name": "Phasenumschaltdauer"
+      },
+      "phase_switch_waiting": {
+        "name": "Phasenumschalt-Wartezeit"
+      }
     },
     "switch": {
-      "remote_lock": { "name": "Laden gesperrt" }
+      "remote_lock": {
+        "name": "Laden gesperrt"
+      }
     },
     "button": {
-      "disconnect_simulation": { "name": "Trennung simulieren" }
+      "disconnect_simulation": {
+        "name": "Trennung simulieren"
+      }
     },
     "select": {
       "charging_strategy": {

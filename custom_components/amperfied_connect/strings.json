@@ -18,6 +18,10 @@
           "port": "Port",
           "scan_interval": "Scan Interval (seconds)"
         }
+      },
+      "discovery_confirm": {
+        "title": "Set up discovered wallbox",
+        "description": "Amperfied Wallbox {name} was found at {host}. Do you want to add it?"
       }
     },
     "error": {
@@ -26,8 +30,11 @@
     },
     "abort": {
       "already_configured": "Device is already configured",
-      "reconfigure_successful": "Configuration updated successfully"
-    }
+      "reconfigure_successful": "Configuration updated successfully",
+      "cannot_connect": "Failed to connect to the discovered Wallbox.",
+      "unknown": "Unexpected error occurred"
+    },
+    "flow_title": "{name}"
   },
   "options": {
     "step": {
@@ -50,10 +57,18 @@
   },
   "entity": {
     "binary_sensor": {
-      "vehicle_connected": { "name": "Vehicle connected" },
-      "charging_allowed": { "name": "Charging allowed" },
-      "vehicle_requests_charging": { "name": "Vehicle requests charging" },
-      "disconnect_simulation_status": { "name": "Disconnect simulation active" }
+      "vehicle_connected": {
+        "name": "Vehicle connected"
+      },
+      "charging_allowed": {
+        "name": "Charging allowed"
+      },
+      "vehicle_requests_charging": {
+        "name": "Vehicle requests charging"
+      },
+      "disconnect_simulation_status": {
+        "name": "Disconnect simulation active"
+      }
     },
     "sensor": {
       "charging_state": {
@@ -71,21 +86,51 @@
           "fault": "Fault"
         }
       },
-      "current_l1": { "name": "Current L1" },
-      "current_l2": { "name": "Current L2" },
-      "current_l3": { "name": "Current L3" },
-      "voltage_l1": { "name": "Voltage L1" },
-      "voltage_l2": { "name": "Voltage L2" },
-      "voltage_l3": { "name": "Voltage L3" },
-      "power": { "name": "Power" },
-      "power_l1": { "name": "Power L1" },
-      "power_l2": { "name": "Power L2" },
-      "power_l3": { "name": "Power L3" },
-      "temperature": { "name": "Temperature" },
-      "energy_poweron": { "name": "Energy since power on" },
-      "energy_installation": { "name": "Energy since installation" },
-      "energy_cycle": { "name": "Energy charge cycle" },
-      "hw_max_current": { "name": "Hardware max current" },
+      "current_l1": {
+        "name": "Current L1"
+      },
+      "current_l2": {
+        "name": "Current L2"
+      },
+      "current_l3": {
+        "name": "Current L3"
+      },
+      "voltage_l1": {
+        "name": "Voltage L1"
+      },
+      "voltage_l2": {
+        "name": "Voltage L2"
+      },
+      "voltage_l3": {
+        "name": "Voltage L3"
+      },
+      "power": {
+        "name": "Power"
+      },
+      "power_l1": {
+        "name": "Power L1"
+      },
+      "power_l2": {
+        "name": "Power L2"
+      },
+      "power_l3": {
+        "name": "Power L3"
+      },
+      "temperature": {
+        "name": "Temperature"
+      },
+      "energy_poweron": {
+        "name": "Energy since power on"
+      },
+      "energy_installation": {
+        "name": "Energy since installation"
+      },
+      "energy_cycle": {
+        "name": "Energy charge cycle"
+      },
+      "hw_max_current": {
+        "name": "Hardware max current"
+      },
       "phase_switch_state": {
         "name": "Phase switch state",
         "state": {
@@ -94,20 +139,36 @@
           "3_phases": "3 Phases"
         }
       },
-      "max_power_set": { "name": "Maximum power set" }
+      "max_power_set": {
+        "name": "Maximum power set"
+      }
     },
     "number": {
-      "max_current": { "name": "Maximum current" },
-      "failsafe_current": { "name": "Failsafe current" },
-      "max_power_target": { "name": "Maximum power target" },
-      "phase_switch_duration": { "name": "Phase switch duration" },
-      "phase_switch_waiting": { "name": "Phase switch waiting time" }
+      "max_current": {
+        "name": "Maximum current"
+      },
+      "failsafe_current": {
+        "name": "Failsafe current"
+      },
+      "max_power_target": {
+        "name": "Maximum power target"
+      },
+      "phase_switch_duration": {
+        "name": "Phase switch duration"
+      },
+      "phase_switch_waiting": {
+        "name": "Phase switch waiting time"
+      }
     },
     "switch": {
-      "remote_lock": { "name": "Charging locked" }
+      "remote_lock": {
+        "name": "Charging locked"
+      }
     },
     "button": {
-      "disconnect_simulation": { "name": "Trigger disconnect simulation" }
+      "disconnect_simulation": {
+        "name": "Trigger disconnect simulation"
+      }
     },
     "select": {
       "charging_strategy": {

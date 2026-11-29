@@ -268,3 +268,58 @@ async def test_successful_reconfigure_verifies_serial(
     flow.async_set_unique_id.assert_awaited_once_with("SERIAL-1")
     flow._abort_if_unique_id_mismatch.assert_called_once_with()
     runtime_client.resume.assert_awaited_once_with()
+
+
+def _patch_validate(monkeypatch: pytest.MonkeyPatch, **kwargs) -> None:
+    monkeypatch.setattr(config_flow, "validate_input", AsyncMock(**kwargs))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["zeroconf", "dhcp"])
+async def test_discovery_validates_and_asks_for_confirmation(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """Discovered wallboxes are validated, then confirmed by the user."""
+    _patch_validate(
+        monkeypatch,
+        return_value={"title": "Amperfied Wallbox S1", "unique_id": "S1"},
+    )
+    flow = config_flow.ConfigFlow()
+    flow.hass = MagicMock()
+    flow.context = {}
+    flow.async_set_unique_id = AsyncMock()
+    flow._abort_if_unique_id_configured = MagicMock()
+    flow._async_abort_entries_match = MagicMock()
+    flow.async_show_form = MagicMock(return_value={"type": "form"})
+    flow.async_create_entry = MagicMock(return_value={"type": "create_entry"})
+
+    if source == "zeroconf":
+        await flow.async_step_zeroconf(MagicMock(host="192.0.2.20"))
+    else:
+        await flow.async_step_dhcp(MagicMock(ip="192.0.2.20"))
+
+    flow._abort_if_unique_id_configured.assert_called_once_with(
+        updates={CONF_HOST: "192.0.2.20"}
+    )
+    assert flow.async_show_form.call_args.kwargs["step_id"] == "discovery_confirm"
+
+    await flow.async_step_discovery_confirm({})
+    data = flow.async_create_entry.call_args.kwargs["data"]
+    assert data[CONF_HOST] == "192.0.2.20"
+    assert data[CONF_PORT] == 502
+
+
+@pytest.mark.asyncio
+async def test_discovery_aborts_when_wallbox_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A discovered device that does not speak Modbus is ignored."""
+    _patch_validate(monkeypatch, side_effect=config_flow.CannotConnect)
+    flow = config_flow.ConfigFlow()
+    flow.hass = MagicMock()
+    flow._async_abort_entries_match = MagicMock()
+    flow.async_abort = MagicMock(return_value={"type": "abort"})
+
+    await flow.async_step_dhcp(MagicMock(ip="192.0.2.20"))
+
+    flow.async_abort.assert_called_once_with(reason="cannot_connect")
