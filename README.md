@@ -2,32 +2,45 @@
 
 This is a custom Home Assistant integration for the Amperfied Wallbox Connect Series (home, business, solar, solar pro) using Modbus TCP communication.
 
+## Highlights
+
+- **Solar charging (Solar / Solar Pro)** - Switch the **Charging Strategy** to *Solar/Eco*, or drive the wallbox from your own surplus automation with **Maximum Power Target**: set the power in Watts and the wallbox switches between 1-phase and 3-phase charging by itself. The **Phase Switch State** sensor shows what it is doing.
+- **Full charging control** - Set the **Maximum Current** (6-16 A), **Stop Charging** with one button (the previous limit comes back after you unplug), and **Remote Lock** the wallbox.
+- **Reliable Modbus handling** - The integration shares the wallbox's single Modbus connection safely, keeps the wallbox's watchdog fed, and falls back to your **Failsafe Current** if Home Assistant becomes unreachable. Invalid current values are rejected before they reach the wallbox.
+- **Easy setup** - The wallbox is discovered automatically (zeroconf and DHCP). Model, firmware layout and optional features such as the MID meter are detected for you, and only the entities your wallbox supports are created.
+- **Know what you charged** - Energy per charging session and total energy, plus billing-grade MID meter values if your wallbox has one.
+- **Easy support** - **Download diagnostics** gives a ready-made report for bug reports, with host and serial number redacted.
+
 ## Features
 
-This integration provides comprehensive monitoring and control of your Amperfied Wallbox:
+### Everyday use
 
-### Sensors
-
-- **Charging State** - Current charging state with vehicle connection status
-- **Current (L1, L2, L3)** - Real-time current per phase
-- **Voltage (L1, L2, L3)** - Voltage per phase
-- **Power** - Total power consumption
-- **Power (L1, L2, L3)** - Power per phase
-- **Temperature** - Internal wallbox temperature
-- **Energy Since Power On** - Energy consumed since last restart
-- **Energy Since Installation** - Total energy consumed (MID meter if available)
-- **Energy Charge Cycle** - Energy consumed in current charging session
-- **Phase Switch State** - Current phase configuration (solar/solar pro only)
-- **Maximum Power Set** - Current power target setting (solar/solar pro only)
-
-### Controls
-
-- **Maximum Current** - Set the maximum charging current (0A to disable, 6-16A for charging)
-- **Failsafe Current** - Set fallback current in case of communication loss
+- **Charging State** - Whether a vehicle is connected, charging, or waiting
+- **Power** - Current charging power
+- **Energy Charge Cycle** - Energy of the current charging session
+- **Energy Since Installation** - Total energy charged (MID meter if available)
+- **Maximum Current** - Charging limit (0 A to stop, 6-16 A for charging)
+- **Stop Charging** - End the running session; the previous limit is restored after the vehicle is unplugged (current control mode only)
 - **Remote Lock** - Lock/unlock the wallbox remotely
-- **Maximum Power Target** - Set target power in Watts, wallbox automatically switches phases (solar/solar pro only)
-- **Charging Strategy** - Select Manual or Solar/Eco mode (solar/solar pro only)
-- **Disconnect Simulation** - Trigger a momentary disconnect simulation (solar/solar pro only); this command is not persistent
+- **Failsafe Current** - Fallback current if communication is lost
+
+### Solar charging (Solar / Solar Pro only)
+
+- **Charging Strategy** - Select Manual or Solar/Eco mode
+- **Maximum Power Target** - Target power in Watts; the wallbox switches phases automatically
+- **Phase Switch State** - Current phase configuration
+- **Disconnect Simulation** - Trigger a momentary disconnect simulation (not persistent)
+
+### Advanced and diagnostic
+
+These are mostly useful for troubleshooting or fine tuning, and many are disabled by default.
+
+- **Per-phase values** - Current, voltage and power for L1, L2 and L3
+- **Temperature** - Internal wallbox temperature
+- **Energy Since Power On** - Energy since the last wallbox restart
+- **MID meter sensors** - Power, energy (forward, reverse) and per-phase current/voltage of the internal MID meter (only where the meter is fitted; detected automatically)
+- **Standby Function** - Enable/disable the wallbox standby (power saving) mode; disabled by default, only shown if the wallbox implements it
+- **Watchdog timeout** - Read and set the wallbox watchdog (disabled by default)
 - **Disconnect Simulation Active** - Optional diagnostic status (disabled by default)
 
 ## Installation
@@ -82,6 +95,23 @@ The wallbox can be found by:
 - Values between `0.1A and 5.9A` are **rejected**; use `0A` explicitly to stop charging
 - After changing current, it's recommended to keep the value stable for at least 20 seconds
 
+### Stop Charging
+
+The **Stop charging** button writes `0 A` to the Maximum Current register and remembers the previous limit. Once the wallbox reports that no vehicle is connected, the limit is restored so the next session (for example after RFID authorization) can start normally. You can turn the restore off under **Configure** (*Restore charging current after unplugging*).
+
+- If you set a new current yourself while a stop is pending, the remembered value is discarded and your value is kept.
+- The pending value is kept in memory only: after a Home Assistant restart while stopped, set the Maximum Current manually.
+- This is separate from **Remote Lock**, which blocks the wallbox as a whole.
+- The button is unavailable in *Automatic power control* mode, like Maximum Current.
+
+### Standby Function
+
+Register 258 controls the wallbox's power saving standby. With the **Standby function** switch off, the wallbox stays awake and reachable over Modbus. The switch is created only if the wallbox answers on register 258 and is disabled by default.
+
+### Diagnostics
+
+Use **Download diagnostics** on the integration page when reporting an issue. It contains the detected model and features, the options and the last data read from the wallbox. Host, serial number and production date are redacted. No additional Modbus requests are sent.
+
 ### Watchdog Timer
 
 If the wallbox sees no successful Modbus request within the **Watchdog timeout** (register 257, default 15 s, `0` = off), it switches to the **Failsafe Current**. Regular polling already counts as communication. The integration only sends an extra keep-alive request when the connection has been idle for 60 % of the watchdog timeout, for example with a long scan interval. With the watchdog off, no keep-alive is sent.
@@ -111,7 +141,7 @@ Disconnect simulation is **not persistent**. Pressing the button sends the momen
 
 ### Energy Meters
 
-If your wallbox has an internal MID power meter, the energy and power values are suitable for billing purposes. Otherwise, they are for informational use only.
+If your wallbox has an internal MID power meter (register 3000 reports it, layout 2.0.0 or newer), the **MID meter** sensors are created and are suitable for billing purposes. The other energy and power values are for informational use only. Only MID meter power and energy are enabled by default; the reverse energy and per-phase values are disabled by default.
 
 ## Supported Models
 

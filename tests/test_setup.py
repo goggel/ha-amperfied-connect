@@ -35,6 +35,8 @@ async def test_aborted_setup_always_closes_client(
         return_value={"serial_number": "SERIAL-1", "item_number": "unknown-model"}
     )
     client.probe_phase_switching = AsyncMock(return_value=False)
+    client.probe_mid_meter = AsyncMock(return_value=False)
+    client.probe_standby = AsyncMock(return_value=False)
     client.close = AsyncMock()
     coordinator = MagicMock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
@@ -89,6 +91,8 @@ async def test_successful_setup_applies_control_mode_without_writes(
         return_value={"serial_number": "SERIAL-1", "item_number": "unknown-model"}
     )
     client.probe_phase_switching = AsyncMock(return_value=solar)
+    client.probe_mid_meter = AsyncMock(return_value=False)
+    client.probe_standby = AsyncMock(return_value=False)
     client.close = AsyncMock()
     coordinator = MagicMock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
@@ -165,6 +169,8 @@ async def test_unknown_model_logs_actionable_details(
         }
     )
     client.probe_phase_switching = AsyncMock(return_value=False)
+    client.probe_mid_meter = AsyncMock(return_value=False)
+    client.probe_standby = AsyncMock(return_value=False)
     client.close = AsyncMock()
     coordinator = MagicMock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
@@ -181,3 +187,65 @@ async def test_unknown_model_logs_actionable_details(
     assert "watchdog timeout (register 257) is only 2.000 s" in caplog.text
     assert client.hw_max_current == 10
     assert entry.runtime_data.hw_min_current == 6
+
+
+@pytest.mark.parametrize(
+    ("layout", "mid_probe", "standby_probe", "expected_mid", "expected_standby"),
+    [
+        (0x204, True, True, True, True),
+        (0x204, False, True, False, True),
+        # Below the documented layout versions the registers are never probed.
+        (0x108, True, True, False, True),
+        (0x107, True, True, False, False),
+        (None, True, True, False, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_optional_features_need_layout_and_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    layout: int | None,
+    mid_probe: bool,
+    standby_probe: bool,
+    expected_mid: bool,
+    expected_standby: bool,
+) -> None:
+    """MID meter and standby are gated by layout version and a register probe."""
+    entry = MagicMock()
+    entry.entry_id = "entry-1"
+    entry.unique_id = "SERIAL-1"
+    entry.data = {CONF_HOST: "wallbox.local", CONF_PORT: 502}
+    entry.options = {}
+    hass = MagicMock()
+    hass.config_entries.async_entries.return_value = []
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    client = MagicMock()
+    client.connect = AsyncMock(return_value=True)
+    client.fetch_device_info = AsyncMock(
+        return_value={
+            "serial_number": "SERIAL-1",
+            "item_number": "unknown-model",
+            "modbus_version": layout,
+        }
+    )
+    client.probe_phase_switching = AsyncMock(return_value=False)
+    client.probe_mid_meter = AsyncMock(return_value=mid_probe)
+    client.probe_standby = AsyncMock(return_value=standby_probe)
+    client.close = AsyncMock()
+    coordinator = MagicMock()
+    coordinator.async_config_entry_first_refresh = AsyncMock()
+    created: list[tuple] = []
+
+    def make_coordinator(*args):
+        created.append(args)
+        return coordinator
+
+    monkeypatch.setattr(integration, "AmperfiedModbusClient", lambda *_: client)
+    monkeypatch.setattr(integration, "AmperfiedDataUpdateCoordinator", make_coordinator)
+    assert await integration.async_setup_entry(hass, entry)
+
+    runtime_data = entry.runtime_data
+    assert runtime_data.supports_mid_meter is expected_mid
+    assert runtime_data.supports_standby is expected_standby
+    features = created[0][-1]
+    assert ("mid_meter" in features) is expected_mid
+    assert ("standby" in features) is expected_standby

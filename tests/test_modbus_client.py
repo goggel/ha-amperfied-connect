@@ -399,3 +399,101 @@ def test_layout_version_is_formatted_from_hex_digits() -> None:
     """Register 4 encodes 1.0.8 as 0x108."""
     assert module.format_layout_version(0x108) == "1.0.8"
     assert module.format_layout_version(None) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        (AsyncMock(return_value=Response([1])), True),
+        (AsyncMock(return_value=Response([0])), False),
+        (AsyncMock(return_value=ErrorResponse(2)), False),
+        (AsyncMock(side_effect=TimeoutError("no reply")), False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_mid_meter_probe_requires_availability_flag(
+    monkeypatch: pytest.MonkeyPatch, handler: AsyncMock, expected: bool
+) -> None:
+    """Register 3000 must report 1; every failure means 'not fitted'."""
+    client, transport = make_client(monkeypatch)
+    transport.input_handler = handler
+    assert await client.probe_mid_meter() is expected
+    assert transport.input_calls == [(3000, 1)]
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        (AsyncMock(return_value=Response([0])), True),
+        (AsyncMock(return_value=Response([4])), True),
+        (AsyncMock(return_value=Response([2])), False),
+        (AsyncMock(return_value=ErrorResponse(2)), False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_standby_probe_reads_register_258(
+    monkeypatch: pytest.MonkeyPatch, handler: AsyncMock, expected: bool
+) -> None:
+    client, transport = make_client(monkeypatch)
+    transport.holding_handler = handler
+    assert await client.probe_standby() is expected
+    assert transport.holding_calls == [(258, 1)]
+
+
+@pytest.mark.asyncio
+async def test_mid_meter_is_read_in_two_blocks_skipping_register_3010(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reverse power (3010) is unimplemented and must never be read."""
+    client, transport = make_client(monkeypatch)
+
+    async def handler(address: int, count: int) -> Response:
+        values = {
+            3001: [105, 0, 0, 230, 231, 232, 2400, 0x0001, 0x0000],
+            3011: [0x0000, 0x0007],
+        }
+        return Response(values[address])
+
+    transport.input_handler = handler
+    data = await client.fetch_selected_data(
+        {
+            "mid_current_l1",
+            "mid_voltage_l3",
+            "mid_power",
+            "mid_energy_forward",
+            "mid_energy_reverse",
+        }
+    )
+    assert transport.input_calls == [(3001, 9), (3011, 2)]
+    assert data["mid_current_l1"] == 10.5
+    assert data["mid_voltage_l3"] == 232
+    assert data["mid_power"] == 2400
+    assert data["mid_energy_forward"] == 65536  # Wh, converted by the sensor
+    assert data["mid_energy_reverse"] == 7
+
+
+@pytest.mark.asyncio
+async def test_optional_features_are_only_fetched_when_detected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, transport = make_client(monkeypatch)
+    plain = await client.fetch_all_data()
+    assert not any(key.startswith("mid_") for key in plain)
+    assert "standby_control" not in plain
+
+    full = await client.fetch_all_data(features=frozenset({"mid_meter", "standby"}))
+    assert "mid_power" in full
+    assert "standby_control" in full
+    assert "mid_available" not in full
+    assert (3010, 1) not in transport.input_calls
+
+
+@pytest.mark.parametrize(("enabled", "raw"), [(True, 0), (False, 4)])
+@pytest.mark.asyncio
+async def test_standby_writes_only_documented_values(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, raw: int
+) -> None:
+    client, transport = make_client(monkeypatch)
+    assert await client.set_standby_enabled(enabled) is True
+    transport.write_register.assert_awaited_once_with(address=258, value=raw)
+    assert await client._write_using_register_map("standby_control", 2) is False

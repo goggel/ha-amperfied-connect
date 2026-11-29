@@ -24,6 +24,8 @@ from .const import (
     MAX_WATCHDOG_TIMEOUT,
     MIN_WATCHDOG_TIMEOUT,
     REGISTER_MAP,
+    STANDBY_DISABLED,
+    STANDBY_ENABLED,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,8 +52,12 @@ READ_BLOCKS: tuple[tuple[str, int, int], ...] = (
     ("input", 1100, 1117),
     ("input", 1250, 1290),
     ("input", 1300, 1340),
+    ("input", 3000, 3000),
+    ("input", 3001, 3009),
+    ("input", 3011, 3012),
     ("input", 5000, 5003),
     ("holding", 257, 257),
+    ("holding", 258, 258),
     ("holding", 259, 259),
     ("holding", 261, 262),
     ("holding", 500, 505),
@@ -65,6 +71,7 @@ MODBUS_ILLEGAL_ADDRESS = 2
 WRITABLE_DATA_KEYS = frozenset(
     {
         "watchdog_timeout",
+        "standby_control",
         "remote_lock",
         "max_current",
         "failsafe_current",
@@ -154,6 +161,8 @@ def _is_allowed_write_value(
         )
     if data_key == "watchdog_timeout":
         return value == 0 or MIN_WATCHDOG_TIMEOUT <= value <= MAX_WATCHDOG_TIMEOUT
+    if data_key == "standby_control":
+        return value in {STANDBY_ENABLED, STANDBY_DISABLED}
     if data_key == "max_power_target":
         return value == 0 or 1400 <= value <= 11040
     if data_key == "phase_switch_control":
@@ -634,6 +643,13 @@ class AmperfiedModbusClient:
         _LOGGER.info("Setting watchdog timeout to %.3f s", seconds)
         return await self._write_using_register_map("watchdog_timeout", seconds)
 
+    async def set_standby_enabled(self, enabled: bool) -> bool:
+        """Enable (default) or disable the wallbox standby function."""
+        _LOGGER.info("Setting standby function to %s", "on" if enabled else "off")
+        return await self._write_using_register_map(
+            "standby_control", STANDBY_ENABLED if enabled else STANDBY_DISABLED
+        )
+
     async def set_remote_lock(self, locked: bool) -> bool:
         _LOGGER.info("Setting remote lock to %s", "locked" if locked else "unlocked")
         return await self._write_using_register_map("remote_lock", 0 if locked else 1)
@@ -682,22 +698,40 @@ class AmperfiedModbusClient:
     # --- Batch data fetching ---
 
     async def _do_fetch_all_data(
-        self, *, supports_phase_switching: bool = False
+        self,
+        *,
+        supports_phase_switching: bool = False,
+        features: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         """Fetch all registers appropriate for the detected wallbox model."""
-        keys = {key for key, spec in REGISTER_MAP.items() if not spec.solar_only}
+        keys = {
+            key
+            for key, spec in REGISTER_MAP.items()
+            if not spec.solar_only
+            and (spec.feature is None or spec.feature in features)
+            and key != "mid_available"
+        }
         if supports_phase_switching:
-            keys.update(key for key, spec in REGISTER_MAP.items() if spec.solar_only)
+            keys.update(
+                key
+                for key, spec in REGISTER_MAP.items()
+                if spec.solar_only
+                and (spec.feature is None or spec.feature in features)
+            )
         return await self._do_fetch_selected_data(keys)
 
     async def fetch_all_data(
-        self, *, supports_phase_switching: bool = False
+        self,
+        *,
+        supports_phase_switching: bool = False,
+        features: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         """Fetch all data appropriate for the detected wallbox model."""
         _LOGGER.debug("Starting batch fetch of all sensor data")
         try:
             data = await self._do_fetch_all_data(
-                supports_phase_switching=supports_phase_switching
+                supports_phase_switching=supports_phase_switching,
+                features=features,
             )
             _LOGGER.debug(
                 "Batch fetch complete: charging_state=%s, power=%sW, current=%.1f/%.1f/%.1f A",
@@ -852,6 +886,39 @@ class AmperfiedModbusClient:
             )
             return False
         return True
+
+    async def _probe_register(
+        self, data_key: str, valid: Callable[[int], bool]
+    ) -> bool:
+        """Return whether an optional register is readable and holds a valid value.
+
+        Layout versions alone are not enough to detect optional features, so
+        every failure, including transport errors, means "not supported"; the
+        regular poll still reports a real outage.
+        """
+        spec = REGISTER_MAP[data_key]
+        try:
+            registers = await self._read_range(
+                spec.register_type,
+                spec.start_address,
+                spec.count,
+                allow_unsupported=True,
+            )
+        except AmperfiedModbusError as err:
+            _LOGGER.debug("Probe of register %d failed: %s", spec.start_address, err)
+            return False
+        return valid(spec.decoder(registers))
+
+    async def probe_mid_meter(self) -> bool:
+        """Return whether the optional internal MID meter is fitted (reg 3000 = 1)."""
+        return await self._probe_register("mid_available", lambda value: value == 1)
+
+    async def probe_standby(self) -> bool:
+        """Return whether the standby control register (258) is implemented."""
+        return await self._probe_register(
+            "standby_control",
+            lambda value: value in {STANDBY_ENABLED, STANDBY_DISABLED},
+        )
 
     async def fetch_device_info(self) -> dict[str, Any]:
         """Fetch device identification information."""

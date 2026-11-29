@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -63,6 +64,12 @@ async def async_setup_entry(
         AmperfiedHardwareMaxCurrentSensor(coordinator, device_info, serial_number),
     ]
 
+    if runtime_data.supports_mid_meter:
+        entities.extend(
+            AmperfiedMidSensor(coordinator, device_info, serial_number, description)
+            for description in MID_SENSORS
+        )
+
     # Add phase switch state sensor if available (solar/solar pro models)
     if runtime_data.supports_phase_switching:
         entities.append(
@@ -73,6 +80,63 @@ async def async_setup_entry(
         )
 
     async_add_entities(entities)
+
+
+@dataclass(frozen=True)
+class AmperfiedMidSensorDescription:
+    """Description of a sensor backed by the internal MID meter."""
+
+    key: str
+    device_class: SensorDeviceClass
+    unit: str
+    state_class: SensorStateClass
+    divisor: float = 1.0
+    enabled_default: bool = True
+
+
+MID_SENSORS: tuple[AmperfiedMidSensorDescription, ...] = (
+    AmperfiedMidSensorDescription(
+        "mid_power",
+        SensorDeviceClass.POWER,
+        UnitOfPower.WATT,
+        SensorStateClass.MEASUREMENT,
+    ),
+    AmperfiedMidSensorDescription(
+        "mid_energy_forward",
+        SensorDeviceClass.ENERGY,
+        UnitOfEnergy.KILO_WATT_HOUR,
+        SensorStateClass.TOTAL_INCREASING,
+        divisor=1000.0,
+    ),
+    AmperfiedMidSensorDescription(
+        "mid_energy_reverse",
+        SensorDeviceClass.ENERGY,
+        UnitOfEnergy.KILO_WATT_HOUR,
+        SensorStateClass.TOTAL_INCREASING,
+        divisor=1000.0,
+        enabled_default=False,
+    ),
+    *(
+        AmperfiedMidSensorDescription(
+            f"mid_current_{phase}",
+            SensorDeviceClass.CURRENT,
+            UnitOfElectricCurrent.AMPERE,
+            SensorStateClass.MEASUREMENT,
+            enabled_default=False,
+        )
+        for phase in ("l1", "l2", "l3")
+    ),
+    *(
+        AmperfiedMidSensorDescription(
+            f"mid_voltage_{phase}",
+            SensorDeviceClass.VOLTAGE,
+            UnitOfElectricPotential.VOLT,
+            SensorStateClass.MEASUREMENT,
+            enabled_default=False,
+        )
+        for phase in ("l1", "l2", "l3")
+    ),
+)
 
 
 class AmperfiedSensorBase(CoordinatorEntity, SensorEntity):
@@ -372,3 +436,35 @@ class AmperfiedMaxPowerSetSensor(AmperfiedSensorBase):
     def native_value(self) -> int | None:
         """Return the maximum power set value."""
         return self.coordinator.data.get("max_power_set")
+
+
+class AmperfiedMidSensor(AmperfiedSensorBase):
+    """Measurement of the optional internal MID meter (billing grade)."""
+
+    def __init__(
+        self,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        device_info: DeviceInfo,
+        serial_number: str | None,
+        description: AmperfiedMidSensorDescription,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_info, serial_number)
+        self._description = description
+        self._attr_translation_key = description.key
+        self._attr_unique_id = self._unique_id(description.key)
+        self._attr_device_class = description.device_class
+        self._attr_state_class = description.state_class
+        self._attr_native_unit_of_measurement = description.unit
+        self._attr_entity_registry_enabled_default = description.enabled_default
+        self._required_data_keys = [description.key]
+
+    @property
+    def native_value(self) -> float | int | None:
+        """Return the measured value in the sensor's unit."""
+        value = self.coordinator.data.get(self._description.key)
+        if value is None:
+            return None
+        if self._description.divisor != 1.0:
+            return float(value) / self._description.divisor
+        return value

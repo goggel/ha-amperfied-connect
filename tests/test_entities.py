@@ -145,3 +145,68 @@ def test_charge_cycle_energy_resets_are_not_negative_consumption() -> None:
     """The per-cycle counter restarts at 0 and must be TOTAL_INCREASING."""
     entity = AmperfiedEnergySensor(MagicMock(), DeviceInfo(), "SERIAL-1", "cycle")
     assert entity.state_class is SensorStateClass.TOTAL_INCREASING
+
+
+def test_mid_sensors_convert_units() -> None:
+    from custom_components.amperfied_connect.sensor import (
+        MID_SENSORS,
+        AmperfiedMidSensor,
+    )
+
+    coordinator = MagicMock()
+    coordinator.data = {"mid_energy_forward": 12345, "mid_power": 3300}
+    by_key = {d.key: d for d in MID_SENSORS}
+    energy = AmperfiedMidSensor(
+        coordinator, DeviceInfo(), "SERIAL-1", by_key["mid_energy_forward"]
+    )
+    power = AmperfiedMidSensor(
+        coordinator, DeviceInfo(), "SERIAL-1", by_key["mid_power"]
+    )
+    assert energy.native_value == 12.345
+    assert energy.unique_id == "SERIAL-1_mid_energy_forward"
+    assert energy.state_class is SensorStateClass.TOTAL_INCREASING
+    assert power.native_value == 3300
+    coordinator.data = {}
+    assert energy.native_value is None
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(0, True), (4, False), (None, None)])
+def test_standby_switch_state(raw: int | None, expected: bool | None) -> None:
+    from custom_components.amperfied_connect.switch import AmperfiedStandbySwitch
+
+    coordinator = MagicMock()
+    coordinator.data = {"standby_control": raw}
+    entity = AmperfiedStandbySwitch(coordinator, MagicMock(), DeviceInfo(), "S")
+    assert entity.is_on is expected
+
+
+@pytest.mark.asyncio
+async def test_standby_switch_reports_write_failure() -> None:
+    from custom_components.amperfied_connect.switch import AmperfiedStandbySwitch
+
+    coordinator = MagicMock()
+    coordinator.data = {"standby_control": 0}
+    client = MagicMock()
+    client.set_standby_enabled = AsyncMock(return_value=False)
+    entity = AmperfiedStandbySwitch(coordinator, client, DeviceInfo(), "S")
+    entity.async_write_ha_state = MagicMock()
+    with pytest.raises(HomeAssistantError, match="standby"):
+        await entity.async_turn_off()
+    assert entity.is_on is True
+
+
+@pytest.mark.asyncio
+async def test_stop_charging_button_delegates_and_follows_control_mode() -> None:
+    from custom_components.amperfied_connect.button import AmperfiedStopChargingButton
+
+    coordinator = MagicMock()
+    coordinator.last_update_success = True
+    coordinator.async_stop_charging = AsyncMock()
+    client = MagicMock()
+    client.control_mode = "current"
+    entity = AmperfiedStopChargingButton(coordinator, client, DeviceInfo(), "S")
+    assert entity.available is True
+    await entity.async_press()
+    coordinator.async_stop_charging.assert_awaited_once_with()
+    client.control_mode = "power"
+    assert entity.available is False

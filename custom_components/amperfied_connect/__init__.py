@@ -5,29 +5,37 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import (
+    ConfigEntryError,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
     CONF_CONTROL_MODE,
+    CONF_RESTORE_AFTER_UNPLUG,
     CONTROL_MODE_CURRENT,
     DEFAULT_CONTROL_MODE,
     DEFAULT_HW_MAX_CURRENT,
     DEFAULT_HW_MIN_CURRENT,
+    DEFAULT_RESTORE_AFTER_UNPLUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     ISSUE_TRACKER_URL,
+    MID_METER_MIN_LAYOUT,
     MIN_WATCHDOG_TIMEOUT,
     MODEL_MAPPING,
     PHASE_SWITCHING_ITEM_NUMBERS,
+    STANDBY_MIN_LAYOUT,
 )
 from .modbus_client import AmperfiedModbusClient, format_layout_version
 
@@ -46,6 +54,9 @@ PLATFORMS: list[Platform] = [
 
 PARALLEL_UPDATES = 1
 
+# Charging states A1/A2: no vehicle connected (EN 61851-1).
+UNPLUGGED_CHARGING_STATES = frozenset({2, 3})
+
 
 @dataclass
 class AmperfiedRuntimeData:
@@ -58,6 +69,10 @@ class AmperfiedRuntimeData:
     hw_max_current: int
     supports_phase_switching: bool
     hw_min_current: int = DEFAULT_HW_MIN_CURRENT
+    supports_mid_meter: bool = False
+    supports_standby: bool = False
+    # Raw identification data read at setup, used by the diagnostics download.
+    device_data: dict[str, Any] = field(default_factory=dict)
 
 
 def _current_limits(raw_min: Any, raw_max: Any) -> tuple[int, int]:
@@ -98,10 +113,18 @@ class AmperfiedDataUpdateCoordinator(DataUpdateCoordinator):
         client: AmperfiedModbusClient,
         scan_interval: int,
         supports_phase_switching: bool,
+        features: frozenset[str] = frozenset(),
     ) -> None:
         """Initialize."""
         self.client = client
         self.supports_phase_switching = supports_phase_switching
+        self.features = features
+        # Whether to put the charging current back after an unplugged stop.
+        self.restore_after_unplug = DEFAULT_RESTORE_AFTER_UNPLUG
+        # Current (A) to restore once the vehicle is unplugged, set by
+        # async_stop_charging(). None means no stop is pending.
+        self.pending_restore_current: float | None = None
+        self._restore_failure_logged = False
         self._subscriptions: dict[str, set[str]] = {}  # {data_key: {entity_id, ...}}
         super().__init__(
             hass,
@@ -156,15 +179,63 @@ class AmperfiedDataUpdateCoordinator(DataUpdateCoordinator):
                     "No entity subscriptions yet, using legacy fetch_all_data()"
                 )
                 data = await self.client.fetch_all_data(
-                    supports_phase_switching=self.supports_phase_switching
+                    supports_phase_switching=self.supports_phase_switching,
+                    features=self.features,
                 )
             else:
                 data = await self.client.fetch_selected_data(required_keys)
 
+            await self._async_restore_after_unplug(data)
             return data
         except Exception as err:
             _LOGGER.warning("Coordinator update failed: %s", err)
             raise UpdateFailed(f"Error communicating with device: {err}") from err
+
+    async def async_stop_charging(self) -> None:
+        """Stop charging by writing 0 A and remember the limit for later.
+
+        The previous limit is put back by _async_restore_after_unplug() once
+        the vehicle is disconnected, so the next session can start normally.
+        """
+        current = (self.data or {}).get("max_current")
+        if not await self.client.set_max_current(0):
+            raise HomeAssistantError("Failed to stop charging")
+        if isinstance(current, (int, float)) and current > 0:
+            self.pending_restore_current = float(current)
+        self._restore_failure_logged = False
+        await self.async_request_refresh()
+
+    async def _async_restore_after_unplug(self, data: dict[str, Any]) -> None:
+        """Restore the charging limit once a stopped session has ended."""
+        pending = self.pending_restore_current
+        if pending is None:
+            return
+
+        # Someone (user or automation) changed the limit on purpose: forget the
+        # remembered value instead of overriding that choice.
+        current = data.get("max_current")
+        if isinstance(current, (int, float)) and current > 0:
+            self.pending_restore_current = None
+            return
+
+        if not self.restore_after_unplug:
+            return
+        if data.get("charging_state") not in UNPLUGGED_CHARGING_STATES:
+            return
+
+        if await self.client.set_max_current(pending):
+            _LOGGER.info(
+                "Vehicle unplugged: restored charging current to %.1f A", pending
+            )
+            self.pending_restore_current = None
+            data["max_current"] = pending
+        elif not self._restore_failure_logged:
+            self._restore_failure_logged = True
+            _LOGGER.warning(
+                "Could not restore the charging current to %.1f A; retrying on the "
+                "next update",
+                pending,
+            )
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> None:
@@ -255,6 +326,25 @@ async def _async_setup_entry(
                 ISSUE_TRACKER_URL,
             )
 
+        # Optional features are gated by the layout version and then probed,
+        # because units report a layout without implementing every register.
+        layout_raw = device_data.get("modbus_version")
+        layout_int = layout_raw if isinstance(layout_raw, int) else 0
+        supports_mid_meter = (
+            layout_int >= MID_METER_MIN_LAYOUT and await client.probe_mid_meter()
+        )
+        supports_standby = (
+            layout_int >= STANDBY_MIN_LAYOUT and await client.probe_standby()
+        )
+        features = frozenset(
+            name
+            for name, enabled in (
+                ("mid_meter", supports_mid_meter),
+                ("standby", supports_standby),
+            )
+            if enabled
+        )
+
         watchdog_timeout = device_data.get("watchdog_timeout")
         if watchdog_timeout is not None and 0 < watchdog_timeout < (
             MIN_WATCHDOG_TIMEOUT
@@ -322,6 +412,10 @@ async def _async_setup_entry(
             client,
             scan_interval,
             supports_phase_switching,
+            features,
+        )
+        coordinator.restore_after_unplug = entry.options.get(
+            CONF_RESTORE_AFTER_UNPLUG, DEFAULT_RESTORE_AFTER_UNPLUG
         )
         await coordinator.async_config_entry_first_refresh()
 
@@ -338,6 +432,9 @@ async def _async_setup_entry(
         hw_max_current=hw_max_current,
         supports_phase_switching=supports_phase_switching,
         hw_min_current=hw_min_current,
+        supports_mid_meter=supports_mid_meter,
+        supports_standby=supports_standby,
+        device_data=device_data,
     )
 
     _LOGGER.debug("Setting up platforms: %s", PLATFORMS)

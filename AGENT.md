@@ -32,7 +32,8 @@ custom_components/amperfied_connect/
 ├── binary_sensor.py     # Binary sensors (vehicle connected, phase switching available)
 ├── number.py            # Number entities (max current, failsafe current, max power target)
 ├── switch.py            # Switch entities (remote lock)
-├── button.py            # Disconnect simulation command
+├── button.py            # Stop charging (restore on unplug) and disconnect simulation
+├── diagnostics.py       # Redacted diagnostics download
 ├── select.py            # Select entities (charging strategy)
 ├── manifest.json        # Integration manifest
 ├── strings.json         # Base strings (references translations)

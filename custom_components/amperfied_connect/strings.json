@@ -44,7 +44,8 @@
         "title": "Wallbox Options",
         "data": {
           "scan_interval": "Scan Interval (seconds)",
-          "control_mode": "Control mode"
+          "control_mode": "Control mode",
+          "restore_after_unplug": "Restore charging current after unplugging"
         }
       }
     }
@@ -143,6 +144,33 @@
       },
       "max_power_set": {
         "name": "Maximum power set"
+      },
+      "mid_power": {
+        "name": "MID meter power"
+      },
+      "mid_energy_forward": {
+        "name": "MID meter energy"
+      },
+      "mid_energy_reverse": {
+        "name": "MID meter energy (reverse)"
+      },
+      "mid_current_l1": {
+        "name": "MID meter current L1"
+      },
+      "mid_current_l2": {
+        "name": "MID meter current L2"
+      },
+      "mid_current_l3": {
+        "name": "MID meter current L3"
+      },
+      "mid_voltage_l1": {
+        "name": "MID meter voltage L1"
+      },
+      "mid_voltage_l2": {
+        "name": "MID meter voltage L2"
+      },
+      "mid_voltage_l3": {
+        "name": "MID meter voltage L3"
       }
     },
     "number": {
@@ -168,11 +196,17 @@
     "switch": {
       "remote_lock": {
         "name": "Charging locked"
+      },
+      "standby": {
+        "name": "Standby function"
       }
     },
     "button": {
       "disconnect_simulation": {
         "name": "Trigger disconnect simulation"
+      },
+      "stop_charging": {
+        "name": "Stop charging"
       }
     },
     "select": {

@@ -9,11 +9,12 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AmperfiedDataUpdateCoordinator
+from .const import STANDBY_ENABLED
 from .modbus_client import AmperfiedModbusClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +37,10 @@ async def async_setup_entry(
     entities: list[SwitchEntity] = [
         AmperfiedRemoteLockSwitch(coordinator, client, device_info, serial_number),
     ]
+    if runtime_data.supports_standby:
+        entities.append(
+            AmperfiedStandbySwitch(coordinator, client, device_info, serial_number)
+        )
 
     _LOGGER.debug("Setting up %d switch entities", len(entities))
     async_add_entities(entities)
@@ -130,3 +135,85 @@ class AmperfiedRemoteLockSwitch(CoordinatorEntity, SwitchEntity):
             self.async_write_ha_state()
             raise HomeAssistantError("Failed to unlock charging")
         await self.coordinator.async_request_refresh()
+
+
+class AmperfiedStandbySwitch(CoordinatorEntity, SwitchEntity):
+    """Switch for the wallbox standby (power saving) function, register 258.
+
+    On means the standby function is enabled (factory default). Turning it off
+    keeps the wallbox awake, so it always stays reachable over Modbus.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "standby"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+    _required_data_keys = ["standby_control"]
+    coordinator: AmperfiedDataUpdateCoordinator
+
+    def __init__(
+        self,
+        coordinator: AmperfiedDataUpdateCoordinator,
+        client: AmperfiedModbusClient,
+        device_info: DeviceInfo,
+        serial_number: str | None,
+    ) -> None:
+        """Initialize the switch entity."""
+        super().__init__(coordinator)
+        self.client = client
+        self._attr_device_info = device_info
+        self._attr_unique_id = f"{serial_number}_standby"
+        self._optimistic_is_on: bool | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Register data subscriptions when entity is added."""
+        await super().async_added_to_hass()
+        self.coordinator.subscribe(self.entity_id, self._required_data_keys)
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Unregister subscriptions when entity is removed."""
+        self.coordinator.unsubscribe(self.entity_id)
+        await super().async_will_remove_from_hass()
+
+    @property
+    def available(self) -> bool:
+        """Return False if coordinator data for this entity is missing."""
+        return (
+            super().available
+            and self.coordinator.data.get("standby_control") is not None
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true while the standby function is enabled."""
+        if self._optimistic_is_on is not None:
+            return self._optimistic_is_on
+        value = self.coordinator.data.get("standby_control")
+        if value is None:
+            return None
+        return value == STANDBY_ENABLED
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Clear optimistic state when coordinator provides fresh data."""
+        if self.coordinator.data.get("standby_control") is not None:
+            self._optimistic_is_on = None
+        self.async_write_ha_state()
+
+    async def _async_set(self, enabled: bool) -> None:
+        """Write the standby setting with an optimistic update."""
+        self._optimistic_is_on = enabled
+        self.async_write_ha_state()
+        if not await self.client.set_standby_enabled(enabled):
+            self._optimistic_is_on = None
+            self.async_write_ha_state()
+            raise HomeAssistantError("Failed to change the standby function")
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable the standby function."""
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable the standby function."""
+        await self._async_set(False)

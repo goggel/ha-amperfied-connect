@@ -44,7 +44,8 @@
         "title": "Wallbox-Einstellungen",
         "data": {
           "scan_interval": "Aktualisierungsintervall (Sekunden)",
-          "control_mode": "Steuerungsmodus"
+          "control_mode": "Steuerungsmodus",
+          "restore_after_unplug": "Ladestrom nach dem Abstecken wiederherstellen"
         }
       }
     }
@@ -143,6 +144,33 @@
       },
       "max_power_set": {
         "name": "Maximale Leistung eingestellt"
+      },
+      "mid_power": {
+        "name": "MID-Zähler Leistung"
+      },
+      "mid_energy_forward": {
+        "name": "MID-Zähler Energie"
+      },
+      "mid_energy_reverse": {
+        "name": "MID-Zähler Energie (Rückspeisung)"
+      },
+      "mid_current_l1": {
+        "name": "MID-Zähler Strom L1"
+      },
+      "mid_current_l2": {
+        "name": "MID-Zähler Strom L2"
+      },
+      "mid_current_l3": {
+        "name": "MID-Zähler Strom L3"
+      },
+      "mid_voltage_l1": {
+        "name": "MID-Zähler Spannung L1"
+      },
+      "mid_voltage_l2": {
+        "name": "MID-Zähler Spannung L2"
+      },
+      "mid_voltage_l3": {
+        "name": "MID-Zähler Spannung L3"
       }
     },
     "number": {
@@ -168,11 +196,17 @@
     "switch": {
       "remote_lock": {
         "name": "Laden gesperrt"
+      },
+      "standby": {
+        "name": "Standby-Funktion"
       }
     },
     "button": {
       "disconnect_simulation": {
         "name": "Trennung simulieren"
+      },
+      "stop_charging": {
+        "name": "Laden beenden"
       }
     },
     "select": {

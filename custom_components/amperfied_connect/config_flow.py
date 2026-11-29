@@ -21,10 +21,12 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from .const import (
     CONF_CONTROL_MODE,
     CONF_MAC_SUFFIX,
+    CONF_RESTORE_AFTER_UNPLUG,
     CONTROL_MODE_CURRENT,
     CONTROL_MODE_POWER,
     DEFAULT_CONTROL_MODE,
     DEFAULT_PORT,
+    DEFAULT_RESTORE_AFTER_UNPLUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
@@ -429,6 +431,12 @@ class AmperfiedOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(
                 CONF_SCAN_INTERVAL, default=current_scan_interval
             ): SCAN_INTERVAL_SELECTOR,
+            vol.Optional(
+                CONF_RESTORE_AFTER_UNPLUG,
+                default=self.config_entry.options.get(
+                    CONF_RESTORE_AFTER_UNPLUG, DEFAULT_RESTORE_AFTER_UNPLUG
+                ),
+            ): bool,
         }
         runtime_data = getattr(self.config_entry, "runtime_data", None)
         if getattr(runtime_data, "supports_phase_switching", False):

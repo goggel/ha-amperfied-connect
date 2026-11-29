@@ -13,6 +13,8 @@ CONF_CONTROL_MODE = "control_mode"
 CONTROL_MODE_CURRENT = "current"
 CONTROL_MODE_POWER = "power"
 DEFAULT_CONTROL_MODE = CONTROL_MODE_POWER
+CONF_RESTORE_AFTER_UNPLUG = "restore_after_unplug"
+DEFAULT_RESTORE_AFTER_UNPLUG = True
 CONF_NAME_PREFIX = "name_prefix"
 DEFAULT_NAME_PREFIX = "Wallbox"
 # Last six hex digits of the wallbox MAC address. The wallbox announces itself
@@ -56,6 +58,7 @@ REG_POWER_L3 = 23
 REG_HW_MAX_CURRENT = 100
 REG_HW_MIN_CURRENT = 101
 REG_WATCHDOG_TIMEOUT = 257
+REG_STANDBY_CONTROL = 258
 REG_REMOTE_LOCK = 259
 REG_MAX_CURRENT = 261
 REG_FAILSAFE_CURRENT = 262
@@ -69,6 +72,26 @@ REG_FIRMWARE_VERSION_START = 1250
 REG_FIRMWARE_VERSION_END = 1290
 REG_FIRMWARE_VARIANT_START = 1300
 REG_FIRMWARE_VARIANT_END = 1340
+
+# Internal MID meter (layout 2.0.0+, hardware optional). Register 3000 reports
+# whether the meter is fitted; 3010 (reverse power) is "not yet implemented" in
+# the specification, so the block is read in two parts that skip it.
+REG_MID_AVAILABLE = 3000
+REG_MID_CURRENT_L1 = 3001
+REG_MID_CURRENT_L2 = 3002
+REG_MID_CURRENT_L3 = 3003
+REG_MID_VOLTAGE_L1 = 3004
+REG_MID_VOLTAGE_L2 = 3005
+REG_MID_VOLTAGE_L3 = 3006
+REG_MID_POWER = 3007
+REG_MID_ENERGY_FORWARD_HIGH = 3008
+REG_MID_ENERGY_REVERSE_HIGH = 3011
+MID_METER_MIN_LAYOUT = 0x200  # register 4 is one hex digit per version part
+STANDBY_MIN_LAYOUT = 0x108
+
+# Register 258: standby function control.
+STANDBY_ENABLED = 0  # factory default
+STANDBY_DISABLED = 4  # wallbox stays awake and reachable over Modbus
 
 # Phase Switch Registers (only for solar/solar pro models)
 REG_MAX_POWER_TARGET = 500
@@ -148,6 +171,9 @@ class RegisterSpec:
     count: int  # Number of registers
     decoder: Callable[[list[int]], Any]  # Function to decode raw register values
     solar_only: bool = False  # Only read for solar/solar pro models
+    # Only read when the matching optional feature was detected at setup
+    # ("mid_meter" or "standby"); see AmperfiedModbusClient.fetch_all_data.
+    feature: str | None = None
     scale: float | None = (
         None  # Scaling factor for read/write (e.g., 10.0 for 0.1A resolution)
     )
@@ -369,6 +395,88 @@ REGISTER_MAP: dict[str, RegisterSpec] = {
         count=1,
         decoder=_decode_uint16,
         scale=10.0,
+    ),
+    # Standby function control (layout 1.0.8+, probed at setup)
+    "standby_control": RegisterSpec(
+        register_type="holding",
+        start_address=REG_STANDBY_CONTROL,
+        count=1,
+        decoder=_decode_uint16,
+        feature="standby",
+    ),
+    # Internal MID meter (layout 2.0.0+, probed at setup via register 3000)
+    "mid_available": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_AVAILABLE,
+        count=1,
+        decoder=_decode_uint16,
+    ),
+    "mid_current_l1": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_CURRENT_L1,
+        count=1,
+        decoder=_decode_uint16,
+        scale=10.0,
+        feature="mid_meter",
+    ),
+    "mid_current_l2": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_CURRENT_L2,
+        count=1,
+        decoder=_decode_uint16,
+        scale=10.0,
+        feature="mid_meter",
+    ),
+    "mid_current_l3": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_CURRENT_L3,
+        count=1,
+        decoder=_decode_uint16,
+        scale=10.0,
+        feature="mid_meter",
+    ),
+    "mid_voltage_l1": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_VOLTAGE_L1,
+        count=1,
+        decoder=_decode_uint16,
+        feature="mid_meter",
+    ),
+    "mid_voltage_l2": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_VOLTAGE_L2,
+        count=1,
+        decoder=_decode_uint16,
+        feature="mid_meter",
+    ),
+    "mid_voltage_l3": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_VOLTAGE_L3,
+        count=1,
+        decoder=_decode_uint16,
+        feature="mid_meter",
+    ),
+    "mid_power": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_POWER,
+        count=1,
+        decoder=_decode_uint16,
+        feature="mid_meter",
+    ),
+    # Energy registers are in Wh; the sensor converts to kWh.
+    "mid_energy_forward": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_ENERGY_FORWARD_HIGH,
+        count=2,
+        decoder=_decode_uint32,
+        feature="mid_meter",
+    ),
+    "mid_energy_reverse": RegisterSpec(
+        register_type="input",
+        start_address=REG_MID_ENERGY_REVERSE_HIGH,
+        count=2,
+        decoder=_decode_uint32,
+        feature="mid_meter",
     ),
     # Solar/Solar PRO only - input registers
     "max_power_set": RegisterSpec(
