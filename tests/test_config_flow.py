@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-import probatio
 import pytest
 import voluptuous as vol
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL
@@ -129,7 +128,16 @@ async def test_user_step_stores_normalized_host(
 
 def _serialize(schema: vol.Schema) -> list:
     """Serialize a form schema exactly like Home Assistant's flow API does."""
-    return probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
+    try:  # newer Home Assistant releases
+        import probatio
+
+        return probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
+    except ImportError:  # older releases
+        import voluptuous_serialize
+
+        return voluptuous_serialize.convert(
+            schema, custom_serializer=cv.custom_serializer
+        )
 
 
 @pytest.mark.asyncio
