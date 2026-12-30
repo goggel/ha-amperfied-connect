@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.components.modbus import async_get_unit
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, Platform
 from homeassistant.core import HomeAssistant
@@ -35,9 +36,15 @@ from .const import (
     MIN_WATCHDOG_TIMEOUT,
     MODEL_MAPPING,
     PHASE_SWITCHING_ITEM_NUMBERS,
+    SOCKET_RELEASE_DELAY,
     STANDBY_MIN_LAYOUT,
 )
-from .modbus_client import AmperfiedModbusClient, format_layout_version
+from .modbus_client import (
+    UNIT_ID,
+    AmperfiedModbusClient,
+    connection_params,
+    format_layout_version,
+)
 
 type AmperfiedConfigEntry = ConfigEntry[AmperfiedRuntimeData]
 
@@ -249,13 +256,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) ->
     port = entry.data[CONF_PORT]
 
     _LOGGER.debug("Setting up Amperfied Wallbox at %s:%s", host, port)
-    client = AmperfiedModbusClient(host, port)
+    try:
+        # Home Assistant releases the unit when the entry unloads or setup fails.
+        unit = async_get_unit(hass, entry, connection_params(host, port), UNIT_ID)
+    except HomeAssistantError as err:
+        # Another integration uses this host and port with other link settings.
+        raise ConfigEntryNotReady(str(err)) from err
+    client = AmperfiedModbusClient(unit, f"{host}:{port}")
 
     try:
         return await _async_setup_entry(hass, entry, client)
     except BaseException:
-        # Cancellation and platform setup failures must also release the only
-        # TCP connection and the heartbeat before Home Assistant retries.
+        # Cancellation and platform setup failures must also stop the heartbeat
+        # and drop the only TCP connection before Home Assistant retries.
         await client.close()
         raise
 
@@ -270,13 +283,11 @@ async def _async_setup_entry(
     port = entry.data[CONF_PORT]
 
     try:
-        if not await client.connect():
-            raise ConfigEntryNotReady(f"Cannot connect to {host}:{port}")
-
         _LOGGER.debug("Fetching device info from wallbox")
         device_data = await client.fetch_device_info()
     except Exception as err:
-        raise ConfigEntryNotReady(f"Cannot connect to {host}:{port}") from err
+        raise ConfigEntryNotReady(f"Cannot connect to {host}:{port}: {err}") from err
+    client.start_heartbeat()
 
     try:
         serial_number = device_data.get("serial_number")
@@ -450,8 +461,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -
     _LOGGER.debug("Unloading Amperfied Wallbox integration")
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.client.close()
-        # Wait for wallbox to release the TCP socket (only accepts one connection)
-        await asyncio.sleep(2)
+        # Give the wallbox time to release the TCP socket before a reload opens a
+        # new one (it only accepts one connection).
+        await asyncio.sleep(SOCKET_RELEASE_DELAY)
         _LOGGER.info("Amperfied Wallbox integration unloaded")
 
     return unload_ok

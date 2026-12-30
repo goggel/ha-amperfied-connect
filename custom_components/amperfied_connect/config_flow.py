@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import logging
 import re
@@ -9,6 +10,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.components.modbus import async_get_temporary_unit
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant, callback
@@ -29,10 +31,13 @@ from .const import (
     DEFAULT_RESTORE_AFTER_UNPLUG,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    SOCKET_RELEASE_DELAY,
 )
 from .modbus_client import (
+    UNIT_ID,
     AmperfiedModbusClient,
     AmperfiedModbusError,
+    connection_params,
     normalize_host,
 )
 
@@ -110,32 +115,25 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     Any other exception propagates as-is to be caught as 'unknown' by the flow.
     """
     _LOGGER.debug("Validating connection to %s:%s", data[CONF_HOST], data[CONF_PORT])
-    client = AmperfiedModbusClient(data[CONF_HOST], data[CONF_PORT])
+    host, port = data[CONF_HOST], data[CONF_PORT]
 
     try:
-        if not await client.connect(start_heartbeat=False):
-            _LOGGER.debug(
-                "Connection test failed for %s:%s", data[CONF_HOST], data[CONF_PORT]
-            )
-            raise CannotConnect
-
-        # Verify communication by reading the Modbus version register
-        _LOGGER.debug("Reading Modbus version to verify communication")
-        version = await client.get_modbus_version()
-        if version is None:
-            _LOGGER.debug("Failed to read Modbus version")
-            raise CannotConnect
-        _LOGGER.debug("Modbus version: %s", version)
-
-        serial_number = await client.get_serial_number()
-        if not serial_number or "\N{REPLACEMENT CHARACTER}" in serial_number:
-            _LOGGER.debug("Wallbox did not return a serial number")
-            raise CannotConnect
-        _LOGGER.debug("Serial number: %s", serial_number)
-    except AmperfiedModbusError as err:
+        # Shares the link if a loaded entry already uses this host and port, and
+        # closes it afterwards otherwise.
+        async with async_get_temporary_unit(
+            hass, connection_params(host, port), UNIT_ID
+        ) as unit:
+            client = AmperfiedModbusClient(unit, f"{host}:{port}")
+            version = await client.get_modbus_version()
+            _LOGGER.debug("Modbus version: %s", version)
+            serial_number = await client.get_serial_number()
+    except (AmperfiedModbusError, HomeAssistantError) as err:
+        _LOGGER.debug("Connection test failed for %s:%s: %s", host, port, err)
         raise CannotConnect from err
-    finally:
-        await client.close()
+
+    if not serial_number or "\N{REPLACEMENT CHARACTER}" in serial_number:
+        _LOGGER.debug("Wallbox did not return a serial number")
+        raise CannotConnect
 
     _LOGGER.info("Successfully validated connection to wallbox %s", serial_number)
     return {
@@ -334,6 +332,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "Suspending existing connection for reconfigure validation"
                     )
                     await runtime_client.suspend()
+                    await asyncio.sleep(SOCKET_RELEASE_DELAY)
                 info = await validate_input(self.hass, normalized)
             except CannotConnect:
                 errors["base"] = "cannot_connect"
@@ -345,11 +344,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     getattr(reconfigure_entry, "runtime_data", None), "client", None
                 )
                 if runtime_client is not None and current_client is runtime_client:
-                    restored = await runtime_client.resume()
-                    if not restored:
-                        _LOGGER.warning(
-                            "Could not immediately restore the existing connection"
-                        )
+                    runtime_client.resume()
 
             if not errors:
                 await self.async_set_unique_id(info["unique_id"])

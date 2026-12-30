@@ -7,13 +7,35 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.const import CONF_HOST, CONF_PORT
-from homeassistant.exceptions import ConfigEntryError
+from homeassistant.exceptions import (
+    ConfigEntryError,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 
 from custom_components import amperfied_connect as integration
 
 
+@pytest.fixture(autouse=True)
+def get_unit(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Replace Home Assistant's shared Modbus connection."""
+    get_unit = MagicMock()
+    monkeypatch.setattr(integration, "async_get_unit", get_unit)
+    return get_unit
+
+
+@pytest.mark.asyncio
+async def test_link_settings_conflict_is_retried(get_unit: MagicMock) -> None:
+    """Another integration's incompatible link must not be a permanent error."""
+    get_unit.side_effect = HomeAssistantError("already in use")
+    entry = MagicMock()
+    entry.data = {CONF_HOST: "wallbox.local", CONF_PORT: 502}
+    with pytest.raises(ConfigEntryNotReady, match="already in use"):
+        await integration.async_setup_entry(MagicMock(), entry)
+
+
 @pytest.mark.parametrize(
-    "stage", ["connect", "identity", "capability", "first_refresh", "platforms"]
+    "stage", ["identity", "capability", "first_refresh", "platforms"]
 )
 @pytest.mark.parametrize("cancelled", [False, True])
 @pytest.mark.asyncio
@@ -30,7 +52,6 @@ async def test_aborted_setup_always_closes_client(
     hass.config_entries.async_entries.return_value = []
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(
         return_value={"serial_number": "SERIAL-1", "item_number": "unknown-model"}
     )
@@ -41,7 +62,6 @@ async def test_aborted_setup_always_closes_client(
     coordinator = MagicMock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
     stages = {
-        "connect": client.connect,
         "identity": client.fetch_device_info,
         "capability": client.probe_phase_switching,
         "first_refresh": coordinator.async_config_entry_first_refresh,
@@ -86,7 +106,6 @@ async def test_successful_setup_applies_control_mode_without_writes(
     hass.config_entries.async_entries.return_value = []
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(
         return_value={"serial_number": "SERIAL-1", "item_number": "unknown-model"}
     )
@@ -114,7 +133,6 @@ async def test_malformed_identity_keeps_permanent_setup_error(
 ) -> None:
     """Identity failures must close the transport without becoming retry errors."""
     client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(return_value={"serial_number": None})
     client.close = AsyncMock()
     monkeypatch.setattr(integration, "AmperfiedModbusClient", lambda *_: client)
@@ -156,7 +174,6 @@ async def test_unknown_model_logs_actionable_details(
     hass.config_entries.async_entries.return_value = []
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(
         return_value={
             "serial_number": "SERIAL-1",
@@ -219,7 +236,6 @@ async def test_optional_features_need_layout_and_probe(
     hass.config_entries.async_entries.return_value = []
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
     client.fetch_device_info = AsyncMock(
         return_value={
             "serial_number": "SERIAL-1",

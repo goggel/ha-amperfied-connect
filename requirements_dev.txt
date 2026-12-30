@@ -3,7 +3,12 @@
 # so do not add a separate homeassistant requirement here.
 
 pytest-homeassistant-custom-component
-pymodbus>=3.11.2,<4.0.0
+# Home Assistant's modbus integration needs these; keep them in line with its manifest.
+modbus-connection[tmodbus]==4.12.8
+pymodbus==3.13.1
+tmodbus==1.1.0
+# The test plugin patches functions that newer releases removed.
+habluetooth==7.1.2
 
 ruff>=0.8.0
 mypy>=1.8.0

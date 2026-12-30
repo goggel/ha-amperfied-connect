@@ -3,81 +3,97 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import voluptuous as vol
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from modbus_connection import ModbusConnectionError
+from modbus_connection.mock import MockModbusUnit
 
 from custom_components.amperfied_connect import config_flow
 from custom_components.amperfied_connect.const import (
     CONF_CONTROL_MODE,
     CONF_MAC_SUFFIX,
 )
-from custom_components.amperfied_connect.modbus_client import (
-    AmperfiedConnectionError,
-)
 
 
-@pytest.mark.asyncio
-async def test_validate_input_requires_hardware_serial(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A mutable host must never become the config-entry unique ID."""
-    client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
-    client.get_modbus_version = AsyncMock(return_value=1)
-    client.get_serial_number = AsyncMock(return_value=None)
-    client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
-
-    with pytest.raises(config_flow.CannotConnect):
-        await config_flow.validate_input(
-            MagicMock(), {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
-        )
-    client.close.assert_awaited_once_with()
+@pytest.fixture(autouse=True)
+def no_socket_release_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not wait for a real wallbox to release its socket."""
+    monkeypatch.setattr(config_flow, "SOCKET_RELEASE_DELAY", 0)
 
 
-@pytest.mark.asyncio
-async def test_validate_input_uses_serial_as_unique_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The hardware serial should identify both flow and entities."""
-    client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
-    client.get_modbus_version = AsyncMock(return_value=1)
-    client.get_serial_number = AsyncMock(return_value="SERIAL-1")
-    client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
+@pytest.fixture
+def modbus(
+    monkeypatch: pytest.MonkeyPatch, mock_modbus_unit: MockModbusUnit
+) -> MockModbusUnit:
+    """Serve validation from an in-memory wallbox with serial SERIAL-1."""
 
-    result = await config_flow.validate_input(
+    @asynccontextmanager
+    async def temporary_unit(*_):
+        yield mock_modbus_unit
+
+    monkeypatch.setattr(config_flow, "async_get_temporary_unit", temporary_unit)
+    mock_modbus_unit.input[4] = 0x204
+    mock_modbus_unit.input[1000] = _registers("SERIAL-1")
+    return mock_modbus_unit
+
+
+def _registers(text: str) -> list[int]:
+    data = text.encode("latin-1").ljust(36, b"\0")
+    return [int.from_bytes(data[i : i + 2], "big") for i in range(0, 36, 2)]
+
+
+async def _validate() -> dict:
+    return await config_flow.validate_input(
         MagicMock(), {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
     )
 
-    assert result["unique_id"] == "SERIAL-1"
-    client.connect.assert_awaited_once_with(start_heartbeat=False)
+
+@pytest.mark.parametrize("serial", ["", "SERIAL\nFORGED"])
+@pytest.mark.asyncio
+async def test_validate_input_requires_valid_hardware_serial(
+    modbus: MockModbusUnit, serial: str
+) -> None:
+    """Neither a mutable host nor untrusted text may become the unique ID."""
+    modbus.input[1000] = _registers(serial)
+    with pytest.raises(config_flow.CannotConnect):
+        await _validate()
+
+
+@pytest.mark.asyncio
+async def test_validate_input_uses_serial_as_unique_id(modbus: MockModbusUnit) -> None:
+    """The hardware serial should identify both flow and entities."""
+    assert (await _validate())["unique_id"] == "SERIAL-1"
 
 
 @pytest.mark.asyncio
 async def test_validate_input_maps_modbus_failure_to_cannot_connect(
-    monkeypatch: pytest.MonkeyPatch,
+    modbus: MockModbusUnit,
 ) -> None:
     """Transport errors should use the actionable cannot-connect flow error."""
-    client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
-    client.get_modbus_version = AsyncMock(
-        side_effect=AmperfiedConnectionError("offline")
-    )
-    client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
-
+    modbus.fail_requests(ModbusConnectionError("offline"))
     with pytest.raises(config_flow.CannotConnect):
-        await config_flow.validate_input(
-            MagicMock(), {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
-        )
-    client.close.assert_awaited_once_with()
+        await _validate()
+
+
+@pytest.mark.asyncio
+async def test_validate_input_maps_link_conflict_to_cannot_connect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The host may already be in use with other link settings."""
+    monkeypatch.setattr(
+        config_flow,
+        "async_get_temporary_unit",
+        MagicMock(side_effect=HomeAssistantError("already in use")),
+    )
+    with pytest.raises(config_flow.CannotConnect):
+        await _validate()
 
 
 @pytest.mark.parametrize("port", [0, 65536])
@@ -161,33 +177,12 @@ async def test_all_flow_forms_can_be_serialized_for_the_frontend() -> None:
 
 
 @pytest.mark.asyncio
-async def test_validate_input_rejects_malformed_device_serial(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Untrusted device identity must not flow into logs or entity identifiers."""
-    client = MagicMock()
-    client.connect = AsyncMock(return_value=True)
-    client.get_modbus_version = AsyncMock(return_value=1)
-    client.get_serial_number = AsyncMock(
-        return_value="SERIAL\N{REPLACEMENT CHARACTER}FORGED"
-    )
-    client.close = AsyncMock()
-    monkeypatch.setattr(config_flow, "AmperfiedModbusClient", lambda *_: client)
-
-    with pytest.raises(config_flow.CannotConnect):
-        await config_flow.validate_input(
-            MagicMock(), {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
-        )
-
-
-@pytest.mark.asyncio
 async def test_failed_reconfigure_restores_runtime_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rejected endpoint must not leave the existing integration suspended."""
     runtime_client = MagicMock()
     runtime_client.suspend = AsyncMock()
-    runtime_client.resume = AsyncMock(return_value=True)
     entry = MagicMock()
     entry.data = {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
     entry.options = {}
@@ -209,7 +204,7 @@ async def test_failed_reconfigure_restores_runtime_connection(
 
     assert result == {"type": "form"}
     runtime_client.suspend.assert_awaited_once_with()
-    runtime_client.resume.assert_awaited_once_with()
+    runtime_client.resume.assert_called_once_with()
 
 
 @pytest.mark.asyncio
@@ -258,7 +253,6 @@ async def test_reconfigure_does_not_resume_replaced_runtime(
     entry.options = {}
     old_client = MagicMock()
     old_client.suspend = AsyncMock()
-    old_client.resume = AsyncMock()
     entry.runtime_data.client = old_client
 
     async def validate(*_):
@@ -270,7 +264,7 @@ async def test_reconfigure_does_not_resume_replaced_runtime(
         flow, {CONF_HOST: "wallbox.local", CONF_PORT: 502}
     )
     old_client.suspend.assert_awaited_once_with()
-    old_client.resume.assert_not_awaited()
+    old_client.resume.assert_not_called()
 
 
 @pytest.mark.parametrize("solar", [False, True])
@@ -314,7 +308,6 @@ async def test_successful_reconfigure_verifies_serial(
     """Reconfigure must reject changing the entry to another physical device."""
     runtime_client = MagicMock()
     runtime_client.suspend = AsyncMock()
-    runtime_client.resume = AsyncMock(return_value=True)
     entry = MagicMock()
     entry.data = {CONF_HOST: "192.0.2.10", CONF_PORT: 502}
     entry.options = {}
@@ -338,7 +331,7 @@ async def test_successful_reconfigure_verifies_serial(
     assert result == {"type": "abort"}
     flow.async_set_unique_id.assert_awaited_once_with("SERIAL-1")
     flow._abort_if_unique_id_mismatch.assert_called_once_with()
-    runtime_client.resume.assert_awaited_once_with()
+    runtime_client.resume.assert_called_once_with()
 
 
 def _patch_validate(monkeypatch: pytest.MonkeyPatch, **kwargs) -> AsyncMock:

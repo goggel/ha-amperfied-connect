@@ -1,5 +1,5 @@
 [tool.ruff]
-target-version = "py313"
+target-version = "py314"
 line-length = 88
 
 [tool.ruff.lint]
@@ -10,7 +10,7 @@ ignore = ["E501", "RUF012", "PT011", "PT012", "RUF043"]
 known-first-party = ["custom_components"]
 
 [tool.mypy]
-python_version = "3.13"
+python_version = "3.14"
 ignore_missing_imports = true
 check_untyped_defs = true
 

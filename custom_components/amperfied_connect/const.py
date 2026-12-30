@@ -8,6 +8,9 @@ from typing import Any, Literal
 
 DOMAIN = "amperfied_connect"
 DEFAULT_PORT = 502
+
+# Seconds the wallbox gets to release its only TCP socket before a new connection.
+SOCKET_RELEASE_DELAY = 2
 DEFAULT_SCAN_INTERVAL = 10
 CONF_CONTROL_MODE = "control_mode"
 CONTROL_MODE_CURRENT = "current"

@@ -13,7 +13,15 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from pymodbus.client import AsyncModbusTcpClient
+from modbus_connection import (
+    IllegalDataAddressError,
+    ModbusError,
+    ModbusExceptionError,
+    ModbusProtocolError,
+    ModbusTcpParams,
+    ModbusTimeoutError,
+    ModbusUnit,
+)
 
 from .const import (
     CONTROL_MODE_CURRENT,
@@ -30,8 +38,14 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-# Modbus operation delay
-MODBUS_DELAY = 0.05  # 50ms
+# Unit id sent with every request (the usual default for a Modbus TCP device).
+UNIT_ID = 1
+
+# Pause between requests so the wallbox is not overwhelmed.
+MESSAGE_SPACING = 0.05  # 50ms
+
+# The wallbox can be slow to answer, e.g. when it wakes up from standby.
+REQUEST_TIMEOUT = 15.0
 
 # The wallbox documentation (register 257) only requires "at least one
 # successful Modbus TCP communication" within the watchdog period; it does not
@@ -62,8 +76,6 @@ READ_BLOCKS: tuple[tuple[str, int, int], ...] = (
     ("holding", 261, 262),
     ("holding", 500, 505),
 )
-
-MODBUS_ILLEGAL_ADDRESS = 2
 
 # Only these holding registers are intentionally exposed for writes. Keeping an
 # explicit allowlist prevents a future caller from turning the generic register
@@ -136,6 +148,11 @@ def validate_port(port: int) -> int:
     return port
 
 
+def connection_params(host: str, port: int) -> ModbusTcpParams:
+    """Return validated parameters for Home Assistant's shared Modbus connection."""
+    return ModbusTcpParams(host=normalize_host(host), port=validate_port(port))
+
+
 def format_layout_version(version: int | None) -> str:
     """Format register 4: each hex digit is one version part (0x108 = 1.0.8)."""
     if version is None:
@@ -195,17 +212,21 @@ class AmperfiedUnsupportedRegisterError(AmperfiedProtocolError):
 class AmperfiedModbusClient:
     """Async Modbus client for Amperfied Wallbox.
 
-    The wallbox only accepts ONE Modbus TCP connection at a time.
-    The pymodbus AsyncModbusTcpClient handles connection management internally.
+    The wallbox only accepts ONE Modbus TCP connection at a time. That connection
+    is owned by Home Assistant's ``modbus`` integration, which shares it between
+    all users of the same host and port. This client only holds a unit on it: the
+    link opens on the first request and reopens after it was lost.
     """
 
-    def __init__(self, host: str, port: int) -> None:
-        self.host = normalize_host(host)
-        self.port = validate_port(port)
-        self._client = AsyncModbusTcpClient(
-            host=self.host, port=self.port, timeout=15, reconnect_delay=1
-        )
-        self._operation_lock = asyncio.Lock()  # Serialize all operations with delay
+    def __init__(self, unit: ModbusUnit, name: str) -> None:
+        """Initialize the client; ``name`` identifies the wallbox in messages."""
+        self.name = name
+        self._unit = unit
+        unit.set_message_spacing(MESSAGE_SPACING)
+        unit.require_timeout(REQUEST_TIMEOUT)
+        # Lets suspend() and close() wait for a running request and guarantees
+        # that no later request reopens the link behind their back.
+        self._operation_lock = asyncio.Lock()
         self._heartbeat_task: asyncio.Task | None = None
         self._shutdown = False
         self._suspended = False
@@ -215,51 +236,34 @@ class AmperfiedModbusClient:
         self.control_mode = CONTROL_MODE_CURRENT
         self.hw_min_current: int = DEFAULT_HW_MIN_CURRENT
         self.hw_max_current: int = DEFAULT_HW_MAX_CURRENT
-        _LOGGER.debug("Initialized async Modbus client for %s:%s", self.host, self.port)
-
-    async def connect(self, *, start_heartbeat: bool = True) -> bool:
-        """Connect to the wallbox and optionally start the runtime heartbeat."""
-        _LOGGER.debug("Testing connection to %s:%s", self.host, self.port)
-        try:
-            async with self._operation_lock:
-                await self._ensure_connected_locked()
-
-            if start_heartbeat:
-                self._start_heartbeat()
-
-            return self._client.connected
-        except AmperfiedModbusError as err:
-            _LOGGER.debug("Connection test failed: %s", err)
-            return False
 
     async def close(self) -> None:
-        """Close the connection and stop heartbeat."""
+        """Stop all I/O permanently and drop the link."""
         self._shutdown = True
-        self._suspended = True
-        await self._stop_heartbeat()
-        async with self._operation_lock:
-            self._client.close()
-        _LOGGER.debug("Closed connection to %s:%s", self.host, self.port)
+        await self.suspend()
 
     async def suspend(self) -> None:
-        """Temporarily stop I/O while an endpoint is reconfigured."""
+        """Stop all I/O and drop the link, e.g. while an endpoint is reconfigured."""
         self._suspended = True
         await self._stop_heartbeat()
         async with self._operation_lock:
-            self._client.close()
-        _LOGGER.debug("Suspended connection to %s:%s", self.host, self.port)
+            await self._drop_link()
+        _LOGGER.debug("Released the link to %s", self.name)
 
-    async def resume(self) -> bool:
-        """Resume a temporarily suspended runtime connection."""
-        async with self._operation_lock:
-            if self._shutdown:
-                return False
-            self._suspended = False
-        connected = await self.connect(start_heartbeat=True)
-        if not connected:
-            # Keep retrying in the background after a failed reconfigure rollback.
-            self._start_heartbeat()
-        return connected
+    def resume(self) -> None:
+        """Allow I/O again after suspend(); the next request reopens the link."""
+        if self._shutdown:
+            return
+        self._suspended = False
+        self.start_heartbeat()
+
+    async def _drop_link(self) -> None:
+        """Drop the link; the next request opens a new one."""
+        try:
+            await self._unit.disconnect()
+        except ModbusError as err:
+            # The link is gone regardless of how its teardown went.
+            _LOGGER.debug("Error while disconnecting from %s: %s", self.name, err)
 
     @property
     def watchdog_timeout(self) -> float | None:
@@ -293,15 +297,15 @@ class AmperfiedModbusClient:
             task.cancel()
         self._heartbeat_task = None
         if task is not None:
-            self._start_heartbeat()
+            self.start_heartbeat()
 
-    def _start_heartbeat(self) -> None:
+    def start_heartbeat(self) -> None:
         """Start the heartbeat task if it is not already running."""
         if self._shutdown or self._suspended:
             return
         if self._heartbeat_task is None or self._heartbeat_task.done():
             self._heartbeat_task = asyncio.create_task(
-                self._heartbeat(), name=f"amperfied-heartbeat-{self.host}"
+                self._heartbeat(), name=f"amperfied-heartbeat-{self.name}"
             )
             _LOGGER.debug("Started heartbeat task")
 
@@ -313,26 +317,6 @@ class AmperfiedModbusClient:
                 await self._heartbeat_task
             _LOGGER.debug("Stopped heartbeat task")
         self._heartbeat_task = None
-
-    async def _ensure_connected_locked(self) -> None:
-        """Ensure the client is connected while the operation lock is held."""
-        if self._shutdown:
-            raise AmperfiedConnectionError("Modbus client is permanently closed")
-        if self._suspended:
-            raise AmperfiedConnectionError("Modbus client is temporarily suspended")
-        if not self._client.connected:
-            _LOGGER.debug("Client not connected, connecting...")
-            try:
-                connected = await self._client.connect()
-            except Exception as err:
-                raise AmperfiedConnectionError(
-                    f"Failed to connect to {self.host}:{self.port}: {err}"
-                ) from err
-            if not connected:
-                raise AmperfiedConnectionError(
-                    f"Failed to connect to {self.host}:{self.port}"
-                )
-            _LOGGER.debug("Client connected successfully")
 
     async def _heartbeat(self) -> None:
         """Keep the wallbox watchdog satisfied while no other request runs.
@@ -369,34 +353,49 @@ class AmperfiedModbusClient:
                 await asyncio.sleep(MIN_HEARTBEAT_INTERVAL)
         _LOGGER.debug("Heartbeat task stopped")
 
-    async def _with_delay(self, operation: Callable[[], Awaitable[Any]]) -> Any:
-        """Execute a Modbus operation with global delay to prevent
-        overwhelming the wallbox.
-        """
+    async def _request[T](
+        self,
+        operation: Callable[[], Awaitable[T]],
+        *,
+        allow_unsupported: bool = False,
+    ) -> T:
+        """Run one Modbus operation and raise typed errors for its failures."""
         async with self._operation_lock:
-            await self._ensure_connected_locked()
+            if self._shutdown:
+                raise AmperfiedConnectionError("Modbus client is permanently closed")
+            if self._suspended:
+                raise AmperfiedConnectionError("Modbus client is temporarily suspended")
             try:
-                result = await operation()
-            except AmperfiedModbusError:
-                raise
-            except Exception as err:
+                result = await self._run_with_retry(operation)
+            except IllegalDataAddressError as err:
+                if allow_unsupported:
+                    raise AmperfiedUnsupportedRegisterError(str(err)) from err
+                raise AmperfiedProtocolError(str(err)) from err
+            except (ModbusExceptionError, ModbusProtocolError) as err:
+                raise AmperfiedProtocolError(str(err)) from err
+            except ModbusError as err:
                 raise AmperfiedConnectionError(
-                    f"Modbus request to {self.host}:{self.port} failed: {err}"
+                    f"Modbus request to {self.name} failed: {err}"
                 ) from err
-            await asyncio.sleep(MODBUS_DELAY)
+            self._last_success = time.monotonic()
             return result
 
-    @staticmethod
-    def _raise_for_result(
-        result: Any, *, operation: str, allow_unsupported: bool = False
-    ) -> None:
-        """Raise a typed exception for a Modbus error response."""
-        if not result.isError():
-            return
-        exception_code = getattr(result, "exception_code", None)
-        if allow_unsupported and exception_code == MODBUS_ILLEGAL_ADDRESS:
-            raise AmperfiedUnsupportedRegisterError(f"{operation}: {result}")
-        raise AmperfiedProtocolError(f"{operation}: {result}")
+    async def _run_with_retry[T](self, operation: Callable[[], Awaitable[T]]) -> T:
+        """Repeat an unanswered request once, then recycle the silent link.
+
+        Repeating is safe for writes too: they only set absolute values.
+        """
+        try:
+            return await operation()
+        except ModbusTimeoutError:
+            if not self._unit.connected:
+                raise  # The link could not even be opened.
+            _LOGGER.debug("No reply from %s, repeating the request", self.name)
+        try:
+            return await operation()
+        except ModbusTimeoutError:
+            await self._drop_link()
+            raise
 
     async def _read_range(
         self,
@@ -407,31 +406,20 @@ class AmperfiedModbusClient:
         allow_unsupported: bool = False,
     ) -> list[int]:
         """Read and validate one Modbus register range."""
-
-        async def _read() -> list[int]:
-            if register_type == "input":
-                result = await self._client.read_input_registers(
-                    address=address, count=count
-                )
-            else:
-                result = await self._client.read_holding_registers(
-                    address=address, count=count
-                )
-            self._raise_for_result(
-                result,
-                operation=f"reading {register_type} registers {address}-{address + count - 1}",
-                allow_unsupported=allow_unsupported,
+        read = (
+            self._unit.read_input_registers
+            if register_type == "input"
+            else self._unit.read_holding_registers
+        )
+        registers = await self._request(
+            lambda: read(address, count), allow_unsupported=allow_unsupported
+        )
+        if len(registers) != count:
+            raise AmperfiedProtocolError(
+                f"Reading {register_type} registers {address}-{address + count - 1}: "
+                f"expected {count} registers, received {len(registers)}"
             )
-            self._last_success = time.monotonic()
-            registers = result.registers
-            if len(registers) != count:
-                raise AmperfiedProtocolError(
-                    f"Reading {register_type} registers {address}-{address + count - 1}: "
-                    f"expected {count} registers, received {len(registers)}"
-                )
-            return registers
-
-        return await self._with_delay(_read)
+        return registers
 
     # --- Core register operations (all routing through REGISTER_MAP) ---
 
@@ -486,40 +474,32 @@ class AmperfiedModbusClient:
             _LOGGER.error("Refusing out-of-range value for '%s'", data_key)
             return False
 
-        async def _write():
-            # Enforce the policy under the same lock as the write, including
-            # callers that bypass Home Assistant's number entities.
-            if (
-                data_key in {"max_current", "phase_switch_control"}
-                and self.control_mode != CONTROL_MODE_CURRENT
-            ) or (
-                data_key == "max_power_target"
-                and self.control_mode != CONTROL_MODE_POWER
-            ):
-                _LOGGER.error(
-                    "Refusing %s write in %s control mode", data_key, self.control_mode
-                )
-                return False
-            result = await self._client.write_register(
-                address=spec.start_address, value=write_value
+        # Enforce the policy for all callers, including those that bypass Home
+        # Assistant's number entities.
+        if (
+            data_key in {"max_current", "phase_switch_control"}
+            and self.control_mode != CONTROL_MODE_CURRENT
+        ) or (
+            data_key == "max_power_target" and self.control_mode != CONTROL_MODE_POWER
+        ):
+            _LOGGER.error(
+                "Refusing %s write in %s control mode", data_key, self.control_mode
             )
-            self._raise_for_result(
-                result,
-                operation=f"writing register {spec.start_address} for {data_key}",
-            )
-            self._last_success = time.monotonic()
-            _LOGGER.debug(
-                "Successfully wrote %s = %s (raw: %d)", data_key, value, write_value
-            )
-            if data_key == "watchdog_timeout":
-                self._apply_watchdog_timeout(write_value / 1000)
-            return True
+            return False
 
         try:
-            return await self._with_delay(_write)
+            await self._request(
+                lambda: self._unit.write_register(spec.start_address, write_value)
+            )
         except AmperfiedModbusError as err:
             _LOGGER.error("Exception writing %s = %s: %s", data_key, value, err)
             return False
+        _LOGGER.debug(
+            "Successfully wrote %s = %s (raw: %d)", data_key, value, write_value
+        )
+        if data_key == "watchdog_timeout":
+            self._apply_watchdog_timeout(write_value / 1000)
+        return True
 
     # --- Read accessors ---
 
@@ -881,7 +861,7 @@ class AmperfiedModbusClient:
                 "Phase-switching probe of register %d on %s failed (%s); "
                 "assuming the wallbox has no phase switching",
                 spec.start_address,
-                self.host,
+                self.name,
                 err,
             )
             return False

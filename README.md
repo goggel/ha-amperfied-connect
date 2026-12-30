@@ -44,6 +44,8 @@ These are mostly useful for troubleshooting or fine tuning, and many are disable
 
 ## Installation
 
+Requires Home Assistant 2026.10 or newer.
+
 ### HACS (Recommended)
 
 1. Open HACS in Home Assistant
@@ -83,6 +85,7 @@ The wallbox can be found by:
 
 - **Port**: 502 (default Modbus TCP port)
 - **Only one connection** can be active at a time on port 502
+- The connection is managed by Home Assistant's built-in Modbus integration (no YAML setup needed). Other integrations that use the same mechanism share it instead of competing for it; tools outside Home Assistant and `modbus:` entries in `configuration.yaml` still open their own connection
 - The integration uses the official Modbus TCP register layout (versions 1.0.8 - 2.0.4)
 
 ## Important Notes

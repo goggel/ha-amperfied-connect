@@ -6,7 +6,7 @@ Home Assistant custom integration for **Heidelberg Amperfied Wallbox Connect** E
 
 **Domain:** `amperfied_connect`
 **IoT Class:** `local_polling`
-**Requirements:** `pymodbus>=3.11.2,<4.0.0`
+**Requirements:** Home Assistant 2026.10+; `modbus-connection` comes with the core `modbus` dependency, so the manifest pins nothing itself
 
 ## Supported Wallbox Models
 
@@ -48,12 +48,14 @@ custom_components/amperfied_connect/
 
 **CRITICAL:** The wallbox only accepts ONE Modbus TCP connection at a time.
 
-The `AmperfiedModbusClient` uses one shared async TCP client per config entry:
+The connection is owned by Home Assistant's `modbus` integration. `async_get_unit()` (setup) and `async_get_temporary_unit()` (config flow) hand out a `ModbusUnit` on it, and `AmperfiedModbusClient` wraps that unit:
 
 - All operations acquire an async lock before talking to the wallbox
-- Runtime setup calls `connect()` once and starts an idle-only heartbeat
+- There is no explicit connect: the first request opens the link, and a lost link reopens on the next request
+- A request without a reply is repeated once; after a second timeout the link is dropped
+- Runtime setup starts an idle-only heartbeat
 - The heartbeat only sends a request when no successful Modbus exchange happened for 60% of the watchdog timeout (register 257, read at setup; default 15 s; 0 = off, then no heartbeat). Normal polling already satisfies the watchdog.
-- `close()` stops the heartbeat and releases the TCP connection on unload/reconfigure
+- `close()` (unload) and `suspend()`/`resume()` (reconfigure) stop the heartbeat and drop the link. Wait `SOCKET_RELEASE_DELAY` before opening a new one. Home Assistant closes the connection itself when the last config entry using it unloads
 - Discovery (zeroconf/DHCP) never opens a Modbus connection; wallboxes are matched by the MAC suffix in `HDM-SMART-CONNECT-xxxxxx` and only contacted after the user confirms
 
 For efficiency, batch methods are used:
@@ -200,12 +202,18 @@ Entity names use `translation_key` attribute. Format:
 ### Testing Connection
 
 ```python
-from pymodbus.client import ModbusTcpClient
+import asyncio
 
-client = ModbusTcpClient(host="192.168.x.x", port=502)
-client.connect()
-result = client.read_input_registers(address=4, count=1)  # Modbus version
-print(result.registers[0])
+from modbus_connection.tmodbus import connect_tcp
+
+
+async def main() -> None:
+    connection = await connect_tcp("192.168.x.x", port=502)
+    print(await connection.for_unit(1).read_input_registers(4, 1))  # Modbus version
+    await connection.close()
+
+
+asyncio.run(main())
 ```
 
 ## Debugging
@@ -223,14 +231,14 @@ logger:
     custom_components.amperfied_connect: debug
 ```
 
-For even more detailed Modbus-level logging, you can also enable pymodbus debug:
+For even more detailed Modbus-level logging, you can also enable tmodbus debug:
 
 ```yaml
 logger:
   default: info
   logs:
     custom_components.amperfied_connect: debug
-    pymodbus: debug
+    tmodbus: debug
 ```
 
 After changing the configuration, restart Home Assistant.
@@ -251,14 +259,12 @@ The integration uses the following log levels:
 When debug logging is enabled, you'll see output like:
 
 ```
-DEBUG custom_components.amperfied_connect.modbus_client - Testing connection to 192.168.1.100:502
-INFO custom_components.amperfied_connect.modbus_client - Successfully connected to wallbox at 192.168.1.100:502
+DEBUG custom_components.amperfied_connect - Setting up Amperfied Wallbox at 192.168.1.100:502
 DEBUG custom_components.amperfied_connect.modbus_client - Started heartbeat task
 DEBUG custom_components.amperfied_connect.modbus_client - Starting batch fetch of all sensor data
 DEBUG custom_components.amperfied_connect.modbus_client - Batch fetch complete: charging_state=7, power=7400W, current=10.8/10.7/10.8 A
 INFO custom_components.amperfied_connect.modbus_client - Setting max current to 12.0 A
-DEBUG custom_components.amperfied_connect.modbus_client - Writing holding register 261 = 120
-DEBUG custom_components.amperfied_connect.modbus_client - Successfully wrote holding register 261 = 120
+DEBUG custom_components.amperfied_connect.modbus_client - Successfully wrote max_current = 12.0 (raw: 120)
 ```
 
 ### Diagnosing Connection Issues
@@ -270,8 +276,8 @@ DEBUG custom_components.amperfied_connect.modbus_client - Successfully wrote hol
 
 Common patterns in logs:
 
-- `Failed to connect` - Network issue or wallbox not reachable
-- `Error reading input register` - Communication succeeded but register read failed
+- `could not connect to` - Network issue or wallbox not reachable
+- `read_input_registers(...)` / `read_holding_registers(...)` followed by an error - That register read failed
 - `Exception fetching all data` - General communication problem during batch fetch
 
 ### Live Log Viewing
@@ -299,5 +305,6 @@ Settings → Devices & Services → Devices → Find orphan → Delete
 
 ## Links
 
-- [pymodbus Documentation](https://pymodbus.readthedocs.io/)
+- [Home Assistant Modbus API](https://contributors.home-assistant.io/core/internals/modbus/)
+- [modbus-connection Documentation](https://home-assistant-libs.github.io/modbus-connection/)
 - [Home Assistant Integration Development](https://developers.home-assistant.io/)

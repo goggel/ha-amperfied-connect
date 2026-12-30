@@ -5,7 +5,9 @@
     "@goggel"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "modbus"
+  ],
   "dhcp": [
     {
       "hostname": "hdm-smart-connect-*"
@@ -16,12 +18,11 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/goggel/ha-amperfied-connect/issues",
   "loggers": [
-    "pymodbus"
+    "modbus_connection",
+    "tmodbus"
   ],
-  "requirements": [
-    "pymodbus>=3.11.2,<4.0.0"
-  ],
-  "version": "0.1.0",
+  "requirements": [],
+  "version": "0.2.0",
   "zeroconf": [
     "_wallbox-grid._tcp.local."
   ]

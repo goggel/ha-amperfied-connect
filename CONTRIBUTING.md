@@ -4,7 +4,7 @@ Thank you for your interest in contributing! This guide will help you set up you
 
 ## Quick Start
 
-Requires Python 3.13+.
+Requires Python 3.14+.
 
 ```bash
 scripts/setup

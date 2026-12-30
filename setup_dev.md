@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Requires Python 3.13 or newer (current Home Assistant releases need it).
+Requires Python 3.14 or newer (current Home Assistant releases need it).
 
 ```bash
 scripts/setup            # creates .venv and installs requirements_dev.txt
@@ -19,7 +19,7 @@ version, so `requirements_dev.txt` has no separate `homeassistant` entry.
 
 ## Dev container
 
-`.devcontainer.json` provides a ready-to-use environment (Python 3.13, Ruff, pytest) for
+`.devcontainer.json` provides a ready-to-use environment (Python 3.14, Ruff, pytest) for
 VS Code "Dev Containers" and GitHub Codespaces. It runs `scripts/setup` on creation.
 
 ## Tooling
