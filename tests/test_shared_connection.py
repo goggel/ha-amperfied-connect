@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import struct
+import time
 from collections.abc import AsyncIterator
 
 import pytest
@@ -16,7 +17,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components import amperfied_connect as integration
-from custom_components.amperfied_connect import config_flow
+from custom_components.amperfied_connect import config_flow, modbus_client
 from custom_components.amperfied_connect.const import DOMAIN
 
 SERIAL = "SERIAL-1"
@@ -39,12 +40,18 @@ class FakeWallbox:
         self.accepted = 0
         self.rejected = 0
         self.unit_ids: set[int] = set()
+        # Addresses that never get a reply, and how long a closed socket
+        # keeps the only connection slot busy.
+        self.silent: set[int] = set()
+        self.release_delay = 0.0
+        self._free_at = 0.0
         self._writers: list[asyncio.StreamWriter] = []
 
     async def handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        if self.open:
+        """Serve one connection and turn away any other."""
+        if self.open or time.monotonic() < self._free_at:
             self.rejected += 1
             writer.close()
             return
@@ -58,13 +65,17 @@ class FakeWallbox:
                     ">HHHB", await reader.readexactly(7)
                 )
                 self.unit_ids.add(unit_id)
-                reply = self._reply(await reader.readexactly(length - 1))
+                pdu = await reader.readexactly(length - 1)
+                if int.from_bytes(pdu[1:3], "big") in self.silent:
+                    continue
+                reply = self._reply(pdu)
                 writer.write(struct.pack(">HHHB", tid, 0, len(reply) + 1, unit_id))
                 writer.write(reply)
         except asyncio.IncompleteReadError, ConnectionError:
             pass
         finally:
             self.open -= 1
+            self._free_at = time.monotonic() + self.release_delay
             self.idle.set()
             writer.close()
 
@@ -78,6 +89,7 @@ class FakeWallbox:
         return struct.pack(f">BB{value}H", function, value * 2, *registers)
 
     def drop_connections(self) -> None:
+        """Close all connections from the wallbox side."""
         for writer in self._writers:
             writer.close()
 
@@ -160,6 +172,28 @@ async def test_lost_link_reopens_on_the_next_poll(
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert wallbox.accepted == 2
+
+
+async def test_silent_register_does_not_block_setup(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    wallbox: FakeWallbox,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After dropping a silent link, setup must wait for the wallbox's socket."""
+    monkeypatch.setattr(modbus_client, "REQUEST_TIMEOUT", 0.2)
+    monkeypatch.setattr(modbus_client, "SOCKET_RELEASE_DELAY", 0.5, raising=False)
+    monkeypatch.setattr(integration, "SOCKET_RELEASE_DELAY", 0.5)
+    wallbox.release_delay = 0.2
+    wallbox.silent = {5001}
+    wallbox.input[3000] = 1
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert wallbox.rejected == 0
+    assert not entry.runtime_data.supports_phase_switching
+    assert entry.runtime_data.supports_mid_meter
 
 
 async def test_user_flow_shares_the_link_of_a_loaded_entry(

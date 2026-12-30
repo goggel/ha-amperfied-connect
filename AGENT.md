@@ -52,7 +52,7 @@ The connection is owned by Home Assistant's `modbus` integration. `async_get_uni
 
 - All operations acquire an async lock before talking to the wallbox
 - There is no explicit connect: the first request opens the link, and a lost link reopens on the next request
-- A request without a reply is repeated once; after a second timeout the link is dropped
+- A request without a reply is repeated once; after a second timeout the link is dropped. The next request waits `SOCKET_RELEASE_DELAY` before it reopens a link that a failed request left closed
 - Runtime setup starts an idle-only heartbeat
 - The heartbeat only sends a request when no successful Modbus exchange happened for 60% of the watchdog timeout (register 257, read at setup; default 15 s; 0 = off, then no heartbeat). Normal polling already satisfies the watchdog.
 - `close()` (unload) and `suspend()`/`resume()` (reconfigure) stop the heartbeat and drop the link. Wait `SOCKET_RELEASE_DELAY` before opening a new one. Home Assistant closes the connection itself when the last config entry using it unloads
@@ -249,8 +249,8 @@ The integration uses the following log levels:
 
 | Level       | What's Logged                                                                                                                                               |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **DEBUG**   | Connection lifecycle (open/close), individual register reads/writes with addresses and values, batch data fetches, coordinator updates, entity setup        |
-| **INFO**    | Successful connection, device discovery (serial, model, firmware), integration setup/teardown, write operations (max current, lock, power target, strategy) |
+| **DEBUG**   | Link released by the integration, heartbeat start/stop, individual register reads/writes with addresses and values, batch data fetches, coordinator updates, entity setup        |
+| **INFO**    | Validated connection (config flow), device discovery (serial, model, firmware), integration setup/teardown, write operations (max current, lock, power target, strategy) |
 | **WARNING** | Connection failures, coordinator update failures                                                                                                            |
 | **ERROR**   | Modbus communication errors, failed write operations, invalid parameters                                                                                    |
 
@@ -270,7 +270,7 @@ DEBUG custom_components.amperfied_connect.modbus_client - Successfully wrote max
 ### Diagnosing Connection Issues
 
 1. **Enable debug logging** as shown above
-2. **Check the logs** for connection open/close patterns
+2. **Check the logs** for `Released the link to` (the integration closed the link); opened and lost links are logged by `tmodbus`
 3. **Look for error messages** indicating what failed
 4. **Verify register values** match expected behavior
 

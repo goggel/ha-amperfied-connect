@@ -32,6 +32,7 @@ from .const import (
     MAX_WATCHDOG_TIMEOUT,
     MIN_WATCHDOG_TIMEOUT,
     REGISTER_MAP,
+    SOCKET_RELEASE_DELAY,
     STANDBY_DISABLED,
     STANDBY_ENABLED,
 )
@@ -231,6 +232,8 @@ class AmperfiedModbusClient:
         self._shutdown = False
         self._suspended = False
         self._last_success = time.monotonic()
+        # Earliest time to reopen a link that a failed request left closed.
+        self._reopen_at = 0.0
         # Seconds; None until register 257 has been read (assume the default).
         self._watchdog_timeout: float | None = None
         self.control_mode = CONTROL_MODE_CURRENT
@@ -361,6 +364,7 @@ class AmperfiedModbusClient:
     ) -> T:
         """Run one Modbus operation and raise typed errors for its failures."""
         async with self._operation_lock:
+            await self._wait_for_socket_release()
             if self._shutdown:
                 raise AmperfiedConnectionError("Modbus client is permanently closed")
             if self._suspended:
@@ -377,8 +381,17 @@ class AmperfiedModbusClient:
                 raise AmperfiedConnectionError(
                     f"Modbus request to {self.name} failed: {err}"
                 ) from err
+            finally:
+                if not self._unit.connected:
+                    self._reopen_at = time.monotonic() + SOCKET_RELEASE_DELAY
             self._last_success = time.monotonic()
             return result
+
+    async def _wait_for_socket_release(self) -> None:
+        """Let the wallbox free its only socket after a request lost the link."""
+        delay = self._reopen_at - time.monotonic()
+        if delay > 0 and not self._unit.connected:
+            await asyncio.sleep(delay)
 
     async def _run_with_retry[T](self, operation: Callable[[], Awaitable[T]]) -> T:
         """Repeat an unanswered request once, then recycle the silent link.

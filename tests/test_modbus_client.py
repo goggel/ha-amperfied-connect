@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -31,9 +32,11 @@ class FakeUnit:
         self.require_timeout = MagicMock()
 
     async def disconnect(self) -> None:
+        """Drop the link."""
         self.connected = False
 
     async def read_input_registers(self, address: int, count: int) -> list[int]:
+        """Answer from the handler, by default with the register addresses."""
         self.connected = True
         self.input_calls.append((address, count))
         if self.input_handler is not None:
@@ -41,6 +44,7 @@ class FakeUnit:
         return list(range(address, address + count))
 
     async def read_holding_registers(self, address: int, count: int) -> list[int]:
+        """Answer from the handler, by default with zeros."""
         self.connected = True
         self.holding_calls.append((address, count))
         if self.holding_handler is not None:
@@ -522,3 +526,24 @@ async def test_standby_writes_only_documented_values(enabled: bool, raw: int) ->
     assert await client.set_standby_enabled(enabled) is True
     unit.write_register.assert_awaited_once_with(258, raw)
     assert await client._write_using_register_map("standby_control", 2) is False
+
+
+@pytest.mark.asyncio
+async def test_lost_link_reopens_only_after_the_release_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reconnecting at once would be refused while the old socket lingers."""
+    monkeypatch.setattr(module, "SOCKET_RELEASE_DELAY", 0.2)
+    client, unit = make_client()
+    unit.input_handler = AsyncMock(side_effect=ModbusTimeoutError("no reply"))
+    with pytest.raises(module.AmperfiedConnectionError):
+        await client.get_charging_state()
+
+    unit.input_handler = AsyncMock(return_value=[7])
+    start = time.monotonic()
+    assert await client.get_charging_state() == 7
+    assert time.monotonic() - start >= 0.15
+
+    start = time.monotonic()
+    assert await client.get_charging_state() == 7
+    assert time.monotonic() - start < 0.15

@@ -86,6 +86,7 @@ The wallbox can be found by:
 - **Port**: 502 (default Modbus TCP port)
 - **Only one connection** can be active at a time on port 502
 - The connection is managed by Home Assistant's built-in Modbus integration (no YAML setup needed). Other integrations that use the same mechanism share it instead of competing for it; tools outside Home Assistant and `modbus:` entries in `configuration.yaml` still open their own connection
+- If you have a `modbus:` block in `configuration.yaml`, it must be valid: when the Modbus integration fails to start, Home Assistant does not load the wallbox either
 - The integration uses the official Modbus TCP register layout (versions 1.0.8 - 2.0.4)
 
 ## Important Notes

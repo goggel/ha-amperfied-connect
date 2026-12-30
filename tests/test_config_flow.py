@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -35,7 +36,7 @@ def modbus(
     """Serve validation from an in-memory wallbox with serial SERIAL-1."""
 
     @asynccontextmanager
-    async def temporary_unit(*_):
+    async def temporary_unit(*_: object) -> AsyncIterator[MockModbusUnit]:
         yield mock_modbus_unit
 
     monkeypatch.setattr(config_flow, "async_get_temporary_unit", temporary_unit)
