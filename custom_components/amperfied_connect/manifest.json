@@ -1,6 +1,9 @@
 {
   "domain": "amperfied_connect",
   "name": "Heidelberg Amperfied Connect",
+  "categories": [
+    "energy.ev_charging"
+  ],
   "codeowners": [
     "@goggel"
   ],
