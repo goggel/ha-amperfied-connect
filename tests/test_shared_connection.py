@@ -182,6 +182,7 @@ async def test_reconfigure_to_another_name_of_the_same_wallbox(
     entry: MockConfigEntry,
     wallbox: FakeWallbox,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The old link must make room before the new address is validated."""
     address = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", wallbox.port))
@@ -199,6 +200,25 @@ async def test_reconfigure_to_another_name_of_the_same_wallbox(
     assert [key[1] for key in hass.data[DATA_MODBUS_CONNECTIONS]] == ["wallbox.local"]
     assert wallbox.open == 1
     assert wallbox.rejected == 0
+    # Initial setup, validation of the new address and exactly one reload.
+    assert wallbox.accepted == 3
+    assert "update listener" not in caplog.text
+
+
+async def test_changed_options_reload_the_entry_once(
+    hass: HomeAssistant, entry: MockConfigEntry, wallbox: FakeWallbox
+) -> None:
+    """New options must take effect without an update listener."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SCAN_INTERVAL: 60}
+    )
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    update_interval = entry.runtime_data.coordinator.update_interval
+    assert update_interval.total_seconds() == 60
+    assert wallbox.accepted == 2
 
 
 async def test_failed_setup_releases_the_connection(

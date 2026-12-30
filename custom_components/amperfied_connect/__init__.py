@@ -245,11 +245,6 @@ class AmperfiedDataUpdateCoordinator(DataUpdateCoordinator):
             )
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> None:
-    """Reload the config entry when options change."""
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: AmperfiedConfigEntry) -> bool:
     """Set up Amperfied Wallbox Connect from a config entry."""
     host = entry.data[CONF_HOST]
@@ -450,7 +445,6 @@ async def _async_setup_entry(
 
     _LOGGER.debug("Setting up platforms: %s", PLATFORMS)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     _LOGGER.info("Amperfied Wallbox integration setup complete for %s", serial_number)
     return True

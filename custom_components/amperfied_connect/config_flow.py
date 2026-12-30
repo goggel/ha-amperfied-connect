@@ -405,8 +405,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class AmperfiedOptionsFlow(config_entries.OptionsFlow):
-    """Handle options for Amperfied Wallbox Connect."""
+class AmperfiedOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Handle options; Home Assistant reloads the entry when they change."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
